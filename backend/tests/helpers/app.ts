@@ -13,9 +13,8 @@ import type { Db } from 'mongodb';
 import { createApp } from '../../src/app.js';
 import { setDbForTests } from '../../src/db/mongo.js';
 import { collections } from '../../src/database/collections.js';
-import { ensureDefaultOrganization } from '../../src/database/bootstrap.js';
 import { hashPassword } from '../../src/common/password.js';
-import { startTestDb, clearTestDb, stopTestDb, getTestDb } from './db.js';
+import { startTestDb, clearTestDb, stopTestDb } from './db.js';
 import type { UserRole } from '@itp/shared';
 
 export const PREFIX = '/api/v1';
@@ -36,7 +35,6 @@ export async function setupTestApp(): Promise<{ app: Express; db: Db }> {
   const db = await startTestDb();
   // Make the application's own getDb() resolve to the in-memory instance.
   setDbForTests(db);
-  await ensureDefaultOrganization(db);
   return { app: createApp(), db };
 }
 
@@ -47,20 +45,16 @@ export async function teardownTestApp(): Promise<void> {
 
 export async function resetDb(): Promise<void> {
   await clearTestDb();
-  // Phase 6: every actor resolves to an organization. Production seeds the
-  // default org in prepareDatabase; restore it here after the wipe so
-  // resolveActorOrg has something to resolve to.
-  await ensureDefaultOrganization(getTestDb());
 }
 
 /**
- * Seed a user with an exact role and log them in through the real endpoint,
+ * Seed a user and log them in through the real endpoint,
  * so the returned tokens come from the same code path production uses.
  */
 export async function createUser(
   app: Express,
   db: Db,
-  role: UserRole,
+  role: UserRole = 'user',
   suffix: string = role,
 ): Promise<TestUser> {
   const email = `${suffix}@example.test`;
@@ -71,8 +65,8 @@ export async function createUser(
     username,
     email,
     password_hash: await hashPassword(TEST_PASSWORD),
-    full_name: `${role} tester`,
-    role,
+    full_name: `${suffix} tester`,
+    role: 'user',
     is_active: true,
     must_change_password: false,
     token_version: 0,
@@ -93,7 +87,7 @@ export async function createUser(
 
   if (login.status !== 200) {
     throw new Error(
-      `Failed to log in seeded ${role}: ${login.status} ${JSON.stringify(login.body)}`,
+      `Failed to log in seeded ${suffix}: ${login.status} ${JSON.stringify(login.body)}`,
     );
   }
 
@@ -101,22 +95,22 @@ export async function createUser(
     id: result.insertedId.toHexString(),
     username,
     email,
-    role,
+    role: 'user',
     accessToken: login.body.data.accessToken,
     refreshToken: login.body.data.refreshToken,
   };
 }
 
-/** Convenience: one user per role, all logged in. */
+/** Convenience: distinct seeded users for ownership & multi-actor tests. */
 export async function createAllRoles(
   app: Express,
   db: Db,
-): Promise<Record<UserRole, TestUser>> {
+): Promise<Record<'admin' | 'manager' | 'technician' | 'viewer', TestUser>> {
   return {
-    admin: await createUser(app, db, 'admin'),
-    manager: await createUser(app, db, 'manager'),
-    technician: await createUser(app, db, 'technician'),
-    viewer: await createUser(app, db, 'viewer'),
+    admin: await createUser(app, db, 'user', 'admin'),
+    manager: await createUser(app, db, 'user', 'manager'),
+    technician: await createUser(app, db, 'user', 'technician'),
+    viewer: await createUser(app, db, 'user', 'viewer'),
   };
 }
 

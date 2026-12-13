@@ -11,40 +11,29 @@ import {
   Modal,
   Pagination,
 } from './ui';
-import { incidentStatus, processingStatus, rootCauseStatus } from '../lib/labels';
+import { issueStatus, machineStatus, processingStatus } from '../lib/labels';
 
 describe('semantic status badges', () => {
-  it('communicates incident status with icon and text, not colour alone', () => {
-    render(<Badge presentation={incidentStatus('investigating')} />);
-    const badge = screen.getByText('Investigating').closest('.badge');
+  it('communicates machine status with icon and text, not colour alone', () => {
+    render(<Badge presentation={machineStatus('operational')} />);
+    const badge = screen.getByText('Operational').closest('.badge');
     expect(badge).toBeInTheDocument();
     // Icon (aria-hidden) and label text both present.
     expect(badge?.querySelector('.badge__icon')).toBeInTheDocument();
-    expect(badge).toHaveAttribute('class', expect.stringContaining('badge--info'));
+    expect(badge).toHaveAttribute('class', expect.stringContaining('badge--ok'));
   });
 
-  it('renders every incident status without crashing', () => {
-    for (const status of [
-      'open', 'investigating', 'waiting_for_information', 'waiting_for_parts',
-      'resolved', 'closed', 'reopened', 'cancelled',
-    ]) {
-      const { unmount } = render(<Badge presentation={incidentStatus(status)} />);
-      expect(screen.getByText(incidentStatus(status).label)).toBeInTheDocument();
-      unmount();
-    }
-  });
-
-  it('distinguishes root-cause confirmed/suspected/rejected by tone and label', () => {
+  it('distinguishes issue statuses by tone and label', () => {
     render(
       <div>
-        <Badge presentation={rootCauseStatus('confirmed')} />
-        <Badge presentation={rootCauseStatus('suspected')} />
-        <Badge presentation={rootCauseStatus('rejected')} />
+        <Badge presentation={issueStatus('resolved')} />
+        <Badge presentation={issueStatus('temporary_fix')} />
+        <Badge presentation={issueStatus('unresolved')} />
       </div>,
     );
-    expect(screen.getByText('Confirmed').closest('.badge')).toHaveClass('badge--ok');
-    expect(screen.getByText('Suspected').closest('.badge')).toHaveClass('badge--warn');
-    expect(screen.getByText('Rejected').closest('.badge')).toHaveClass('badge--error');
+    expect(screen.getByText('Resolved').closest('.badge')).toHaveClass('badge--ok');
+    expect(screen.getByText('Temporary fix in place').closest('.badge')).toHaveClass('badge--warn');
+    expect(screen.getByText('Unresolved').closest('.badge')).toHaveClass('badge--error');
   });
 
   it('marks completed manuals as searchable and failures as error', () => {

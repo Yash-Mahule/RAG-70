@@ -1,5 +1,5 @@
 /**
- * Protected-route and role-aware navigation integration tests.
+ * Protected-route integration tests for single-role MVP authentication.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -7,16 +7,12 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider, RequireAuth, RequireCapability } from './auth';
 import { apiClient } from './api-client';
 
-function viewer() {
+function mvpUser() {
   return {
-    id: 'u1', username: 'v', email: 'v@example.test', fullName: 'Viewer User',
-    role: 'viewer' as const, isActive: true, mustChangePassword: false,
+    id: 'u1', username: 'user', email: 'u@example.test', fullName: 'Operator User',
+    role: 'user' as const, isActive: true, mustChangePassword: false,
     lastLoginAt: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   };
-}
-
-function admin() {
-  return { ...viewer(), id: 'u2', username: 'a', role: 'admin' as const };
 }
 
 function renderWith(ui: React.ReactNode, initialPath = '/protected') {
@@ -52,7 +48,7 @@ describe('RequireAuth', () => {
   });
 
   it('renders content for an authenticated user', async () => {
-    const user = viewer();
+    const user = mvpUser();
     sessionStorage.setItem('itp.accessToken', 'token');
     sessionStorage.setItem('itp.user', JSON.stringify(user));
     vi.spyOn(apiClient, 'me').mockResolvedValue({ user });
@@ -75,8 +71,8 @@ describe('RequireAuth', () => {
 });
 
 describe('RequireCapability', () => {
-  it('shows the forbidden page when a user lacks the capability', async () => {
-    const user = viewer();
+  it('allows an authenticated user holding the MVP capability', async () => {
+    const user = mvpUser();
     sessionStorage.setItem('itp.accessToken', 'token');
     sessionStorage.setItem('itp.user', JSON.stringify(user));
     vi.spyOn(apiClient, 'me').mockResolvedValue({ user });
@@ -85,40 +81,16 @@ describe('RequireCapability', () => {
       <Routes>
         <Route path="/forbidden" element={<p>forbidden page</p>} />
         <Route
-          path="/admin"
+          path="/manuals"
           element={
-            <RequireCapability capability="user.create">
-              <p>admin content</p>
+            <RequireCapability capability="manual.create">
+              <p>manual upload content</p>
             </RequireCapability>
           }
         />
       </Routes>,
-      '/admin',
+      '/manuals',
     );
-    await waitFor(() => expect(screen.getByText('forbidden page')).toBeInTheDocument());
-    expect(screen.queryByText('admin content')).not.toBeInTheDocument();
-  });
-
-  it('allows a user who holds the capability', async () => {
-    const user = admin();
-    sessionStorage.setItem('itp.accessToken', 'token');
-    sessionStorage.setItem('itp.user', JSON.stringify(user));
-    vi.spyOn(apiClient, 'me').mockResolvedValue({ user });
-
-    renderWith(
-      <Routes>
-        <Route path="/forbidden" element={<p>forbidden page</p>} />
-        <Route
-          path="/admin"
-          element={
-            <RequireCapability capability="user.create">
-              <p>admin content</p>
-            </RequireCapability>
-          }
-        />
-      </Routes>,
-      '/admin',
-    );
-    await waitFor(() => expect(screen.getByText('admin content')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('manual upload content')).toBeInTheDocument());
   });
 });

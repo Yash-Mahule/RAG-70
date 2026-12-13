@@ -25,7 +25,7 @@ import {
   TextInput,
 } from '../components/ui';
 import { ErrorState } from '../components/states';
-import { machineStatus, severity } from '../lib/labels';
+import { machineStatus } from '../lib/labels';
 import './page.css';
 
 const PAGE_SIZE = 15;
@@ -73,7 +73,7 @@ export function MachinesPage(): JSX.Element {
     <div className="page">
       <PageHeader
         title="Machines"
-        description="Physical assets across the organization. Open a machine for its incidents, maintenance and activity timeline."
+        description="Registered industrial assets. Open a machine to view its manuals and troubleshooting chats."
         breadcrumbs={[{ label: 'Machines' }]}
         actions={
           can('machine.create') ? (
@@ -194,7 +194,6 @@ export function MachinesPage(): JSX.Element {
                     <th>Location</th>
                     <th>Status</th>
                     <th>Criticality</th>
-                    <th className="num">Open incidents</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -215,14 +214,7 @@ export function MachinesPage(): JSX.Element {
                       <td>
                         <Badge presentation={machineStatus(machine.status)} size="sm" />
                       </td>
-                      <td>{machine.criticality ? <Badge presentation={severity(machine.criticality)} size="sm" /> : '—'}</td>
-                      <td className="num">
-                        {machine.openIncidentCount > 0 ? (
-                          <strong style={{ color: 'var(--color-warn)' }}>{machine.openIncidentCount}</strong>
-                        ) : (
-                          0
-                        )}
-                      </td>
+                      <td>{machine.criticality ? titleCase(machine.criticality) : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

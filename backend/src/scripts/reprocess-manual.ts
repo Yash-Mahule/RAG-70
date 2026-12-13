@@ -23,8 +23,8 @@ async function main(): Promise<void> {
     db,
     new ObjectId(manualId),
     { id: actor._id, username: actor.username, role: actor.role },
-    'Retry after installing Tesseract OCR.',
-    'manual-ocr-repair',
+    'Manual reprocess triggered from CLI.',
+    'manual-cli-reprocess',
   );
   await flushAll();
   console.log(`Manual reprocessing completed: ${result.jobId.toHexString()}`);

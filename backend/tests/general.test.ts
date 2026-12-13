@@ -23,7 +23,7 @@ import type { UserRole } from '@itp/shared';
 
 let app: Express;
 let db: Db;
-let users: Record<UserRole, TestUser>;
+let users: Awaited<ReturnType<typeof createAllRoles>>;
 
 beforeAll(async () => {
   ({ app, db } = await setupTestApp());
@@ -292,7 +292,7 @@ describe('audit logging', () => {
     expect(entry).toBeTruthy();
     // The actor is snapshotted so the trail survives a later rename.
     expect(entry?.actor_username).toBe(users.admin.username);
-    expect(entry?.actor_role).toBe('admin');
+    expect(entry?.actor_role).toBe('user');
     expect(entry?.entity_type).toBe('machine_model');
   });
 

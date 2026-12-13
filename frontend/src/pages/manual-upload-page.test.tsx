@@ -13,7 +13,7 @@ import { apiClient } from '../lib/api-client';
 function technician() {
   return {
     id: 'u1', username: 'tech', email: 'tech@example.test', fullName: 'Tech User',
-    role: 'technician' as const, isActive: true, mustChangePassword: false,
+    role: 'user' as const, isActive: true, mustChangePassword: false,
     lastLoginAt: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   };
 }
@@ -98,7 +98,7 @@ describe('ManualUploadPage validation', () => {
     fireEvent.click(screen.getByRole('button', { name: /upload & process/i }));
 
     await waitFor(() => expect(uploadManual).toHaveBeenCalledOnce());
-    const form = uploadManual.mock.calls[0][0];
+    const form = uploadManual.mock.calls[0]![0];
     expect(form.get('scope')).toBe('machine');
     expect(form.get('machineId')).toBe('machine1');
     expect(form.get('machineModelId')).toBeNull();

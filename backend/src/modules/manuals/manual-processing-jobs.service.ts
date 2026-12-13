@@ -46,7 +46,6 @@ export function toJobView(job: ManualProcessingJobDoc & Record<string, unknown>)
     totalChunks: job.total_chunks ?? null,
     processedChunks: job.processed_chunks ?? 0,
     extractionMethod: job.extraction_method ?? null,
-    ocrUsed: job.ocr_used ?? false,
     embeddingModel: job.embedding_model ?? null,
     embeddingDimension: job.embedding_dimension ?? null,
     retryCount: job.retry_count ?? 0,

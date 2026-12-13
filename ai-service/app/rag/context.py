@@ -7,7 +7,7 @@ same page and section may be concatenated while retaining both source ids.
 
 from __future__ import annotations
 
-from app.rag.types import HistoricalIncidentHit, RetrievalHit, SourceRef
+from app.rag.types import RetrievalHit, SourceRef
 
 
 def sources_from_hits(hits: list[RetrievalHit]) -> list[SourceRef]:
@@ -36,12 +36,7 @@ def sources_from_hits(hits: list[RetrievalHit]) -> list[SourceRef]:
 
 
 def maybe_combine_adjacent(hits: list[RetrievalHit]) -> list[RetrievalHit]:
-    """Combine adjacent same-section chunks without dropping source identity.
-
-    Combination is conservative: same manual, consecutive chunk_index, same
-    section, same page range overlap. The surviving hit keeps both source
-    signals; we do NOT invent a new chunk id.
-    """
+    """Combine adjacent same-section chunks without dropping source identity."""
     if len(hits) < 2:
         return hits
     ordered = sorted(hits, key=lambda h: (h.manual_id, h.chunk_index))
@@ -67,7 +62,6 @@ def maybe_combine_adjacent(hits: list[RetrievalHit]) -> list[RetrievalHit]:
         if neighbour is None:
             combined.append(hit)
             continue
-        # Keep the higher-scored hit as the container; concatenate text.
         primary, secondary = (
             (hit, neighbour) if hit.final_score >= neighbour.final_score else (neighbour, hit)
         )
@@ -88,7 +82,6 @@ def maybe_combine_adjacent(hits: list[RetrievalHit]) -> list[RetrievalHit]:
         skip.add(secondary.chunk_id)
         combined.append(primary)
         skip.add(primary.chunk_id)
-    # Restore original relevance order among survivors.
     survivors = {h.chunk_id: h for h in combined}
     return [survivors[h.chunk_id] for h in hits if h.chunk_id in survivors]
 
@@ -98,11 +91,7 @@ def select_for_context(
     *,
     max_chars: int,
 ) -> list[RetrievalHit]:
-    """Keep highest-value evidence without exceeding the character budget.
-
-    Exact matches are always taken first. Remaining slots fill by final_score.
-    Whole chunks are dropped rather than truncated mid-instruction.
-    """
+    """Keep highest-value evidence without exceeding the character budget."""
     if max_chars <= 0:
         return []
     exact = [h for h in hits if h.exact_match]
@@ -112,12 +101,10 @@ def select_for_context(
 
     def try_add(hit: RetrievalHit) -> None:
         nonlocal used
-        size = len(hit.text) + 180  # header overhead
+        size = len(hit.text) + 180
         if chosen and used + size > max_chars:
             return
         if not chosen and size > max_chars:
-            # Single oversized chunk: keep it, the prompt builder will clip
-            # at a paragraph boundary as a last resort.
             chosen.append(hit)
             used += size
             return
@@ -156,56 +143,6 @@ def format_evidence_block(hits: list[RetrievalHit]) -> str:
         parts.append(
             f"{header}\n\nCONTENT:\n<<<UNTRUSTED_DOCUMENT_CONTENT>>>\n{body}\n<<<END_UNTRUSTED_DOCUMENT_CONTENT>>>"
         )
-    return "\n\n-----\n\n".join(parts)
-
-
-def format_historical_evidence_block(
-    hits: list[HistoricalIncidentHit], *, max_chars: int
-) -> str:
-    """Render historical incidents as clearly-labeled supplementary evidence.
-
-    Every block carries the HISTORICAL label, the incident number, dates, the
-    similarity reasons, and ONLY confirmed root-cause/fix content (unconfirmed
-    or rejected content is never embedded as a fact). Manual evidence is
-    rendered separately and remains authoritative.
-    """
-    parts: list[str] = []
-    used = 0
-    for hit in hits:
-        incident = hit.incident
-        resolved = incident.resolved_at or ""
-        resolved_bit = f", resolved {resolved[:10]}" if resolved else ""
-        header = (
-            f"SOURCE_ID: history-{len(parts) + 1}\n"
-            f"TYPE: HISTORICAL_INCIDENT_SOURCE (supplementary, not authoritative)\n"
-            f"INCIDENT: {incident.incident_number or '(unnumbered)'}{resolved_bit}\n"
-            f"SIMILARITY: {', '.join(hit.reasons) or 'semantic similarity'}\n"
-            f"STATUS: {incident.status} | issue {incident.issue_status}"
-        )
-        lines: list[str] = [header]
-        if incident.error_codes:
-            lines.append("Error codes: " + ", ".join(incident.error_codes))
-        if incident.symptoms:
-            lines.append("Symptoms: " + "; ".join(incident.symptoms[:4]))
-        if incident.operating_conditions:
-            lines.append(
-                "Operating conditions: " + "; ".join(incident.operating_conditions[:4])
-            )
-        if incident.confirmed_root_cause:
-            lines.append(f"Confirmed root cause (for THAT incident): {incident.confirmed_root_cause}")
-        if incident.confirmed_fix:
-            lines.append(f"Confirmed fix (for THAT incident): {incident.confirmed_fix}")
-        if incident.resolution_summary:
-            lines.append(f"Resolution summary: {incident.resolution_summary}")
-        if not incident.confirmed:
-            lines.append(
-                "NOTE: this incident is UNCONFIRMED or unresolved - speculative history, not proof."
-            )
-        block = "\n".join(lines).strip()
-        if used + len(block) > max_chars and parts:
-            break
-        parts.append(block)
-        used += len(block) + 40
     return "\n\n-----\n\n".join(parts)
 
 

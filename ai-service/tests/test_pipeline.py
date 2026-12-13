@@ -1,10 +1,4 @@
-"""Unit tests for the Phase 3 ingestion pipeline stages.
-
-These tests are dependency-free: they exercise extraction, cleaning, heading
-detection, OCR detection, and chunking against the small PDF fixtures. OCR
-itself is not run (Tesseract may be absent); the OCR *detection* and the
-mock-OCR path are covered instead.
-"""
+"""Unit tests for the digital PDF ingestion pipeline stages."""
 
 from __future__ import annotations
 
@@ -14,7 +8,7 @@ import pytest
 
 from app.pipeline.chunk import chunk_document
 from app.pipeline.clean import clean_text, detect_headings
-from app.pipeline.extract import PageExtraction, detect_text_poor_pages, extract_pdf_pages
+from app.pipeline.extract import PageExtraction, extract_pdf_pages
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -32,7 +26,6 @@ class TestExtraction:
     def test_preserves_error_codes_and_units(self) -> None:
         pages = extract_pdf_pages(fixture("simple-text-manual.pdf"))
         text = "\n".join(p.raw_text for p in pages)
-        # Critical technical tokens must survive intact.
         for token in ("E-104", "ERR_204", "24 VDC", "3.5 bar", "M12 x 1.5", "PLC I/O", "X1-14"):
             assert token in text, f"expected {token!r} in extracted text"
 
@@ -48,36 +41,6 @@ class TestExtraction:
             assert page.character_count > 0
             assert page.word_count > 0
             assert page.has_text is True
-
-
-class TestOcrDetection:
-    def test_text_pages_are_not_ocr_candidates(self) -> None:
-        pages = extract_pdf_pages(fixture("simple-text-manual.pdf"))
-        poor = detect_text_poor_pages(pages, min_characters=20)
-        # Every page has > 20 chars of text, so none should be flagged.
-        assert poor == []
-
-    def test_scanned_pdf_is_detected_as_text_poor(self) -> None:
-        pages = extract_pdf_pages(fixture("scanned-manual.pdf"))
-        assert all(p.character_count == 0 for p in pages)
-        poor = detect_text_poor_pages(pages, min_characters=20)
-        assert len(poor) == 3
-
-    def test_mixed_manual_flags_only_poor_pages(self) -> None:
-        pages = [
-            PageExtraction(
-                page_number=1, raw_text="a" * 200, character_count=200, word_count=20, has_text=True
-            ),
-            PageExtraction(
-                page_number=2, raw_text="", character_count=0, word_count=0, has_text=False
-            ),
-            PageExtraction(
-                page_number=3, raw_text="b" * 100, character_count=100, word_count=10, has_text=True
-            ),
-        ]
-        poor = detect_text_poor_pages(pages, min_characters=120)
-        # Page 1 (200 chars) is above threshold; pages 2 (0) and 3 (100) are below.
-        assert poor == [2, 3]
 
 
 class TestCleaning:
@@ -121,7 +84,6 @@ class TestChunking:
         for chunk in chunks:
             assert chunk["page_start"] >= 1
             assert chunk["page_end"] >= chunk["page_start"]
-            # Page references must be within the PDF's page count.
             assert chunk["page_end"] <= 8
 
     def test_chunks_are_within_size_bounds(self) -> None:
@@ -130,7 +92,7 @@ class TestChunking:
         assert chunks
         for chunk in chunks:
             assert len(chunk["normalized_text"]) <= 1800
-            assert chunk["normalized_text"]  # not empty
+            assert chunk["normalized_text"]
 
     def test_empty_chunks_are_rejected(self) -> None:
         from app.core.errors import ServiceError
@@ -143,7 +105,6 @@ class TestChunking:
         pages = extract_pdf_pages(fixture("multi-page-manual.pdf"))
         chunks = chunk_document(pages, chunk_size=300, overlap=60, min_size=20, max_size=900)
         assert chunks
-        # Consecutive chunks should not be identical.
         for a, b in zip(chunks, chunks[1:], strict=False):
             assert a["content_hash"] != b["content_hash"]
 

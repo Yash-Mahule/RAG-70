@@ -64,7 +64,6 @@ export interface ConversationView {
   startedAt: string;
   closedAt: string | null;
   archivedAt: string | null;
-  incidentIds: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -104,7 +103,6 @@ export function toView(doc: ConversationDoc): ConversationView {
     startedAt: (doc.started_at ?? doc.created_at).toISOString(),
     closedAt: doc.closed_at ? doc.closed_at.toISOString() : null,
     archivedAt: doc.archived_at ? doc.archived_at.toISOString() : null,
-    incidentIds: (doc.incident_ids ?? []).map((id) => id.toHexString()),
     createdAt: doc.created_at.toISOString(),
     updatedAt: doc.updated_at.toISOString(),
   };
@@ -348,7 +346,6 @@ export async function create(
     closed_at: null,
     archived_at: null,
     issue_status_history: [],
-    incident_ids: [],
     is_deleted: false,
     created_at: now,
     updated_at: now,
@@ -440,7 +437,7 @@ export async function requireWritable(
   canReadAny: boolean,
 ): Promise<ConversationDoc> {
   const existing = await requireAccessible(db, id, actor, canReadAny);
-  if (!existing.user_id.equals(actor.id) && actor.role !== 'admin' && actor.role !== 'manager') {
+  if (!existing.user_id.equals(actor.id)) {
     throw new ApiError('FORBIDDEN', 'You can only modify your own conversations.');
   }
   return existing;
@@ -506,7 +503,7 @@ export async function remove(
   requestId?: string,
 ): Promise<void> {
   const existing = await requireAccessible(db, id, actor, canReadAny);
-  if (!existing.user_id.equals(actor.id) && actor.role !== 'admin') {
+  if (!existing.user_id.equals(actor.id)) {
     throw new ApiError('FORBIDDEN', 'You can only delete your own conversations.');
   }
 
@@ -541,7 +538,7 @@ export async function listMessages(
 }
 
 function requireOwnerOrManager(existing: ConversationDoc, actor: Actor): void {
-  if (!existing.user_id.equals(actor.id) && actor.role !== 'admin' && actor.role !== 'manager') {
+  if (!existing.user_id.equals(actor.id)) {
     throw new ApiError('FORBIDDEN', 'You can only change your own conversations.');
   }
 }

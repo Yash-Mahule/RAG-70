@@ -100,7 +100,7 @@ const envSchema = z
 
     // Ollama (probed by the RAG service; Express only reports configuration)
     OLLAMA_BASE_URL: z.string().url().default('http://localhost:11434'),
-    OLLAMA_CHAT_MODEL: z.string().optional().default('llama3.1'),
+    OLLAMA_CHAT_MODEL: z.string().optional().default('llama3.2:3b'),
     OLLAMA_EMBEDDING_MODEL: z.string().default('nomic-embed-text'),
     RAG_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(120_000),
     RAG_LOG_QUERY_TEXT: z
@@ -126,12 +126,6 @@ const envSchema = z
     MANUAL_STORAGE_PATH: z.string().default('manuals'),
 
     // Manual processing pipeline (reported / used to validate limits)
-    OCR_ENABLED: z
-      .string()
-      .optional()
-      .transform((v) => v === undefined || v === '' || v === 'true' || v === '1'),
-    OCR_LANGUAGE: z.string().default('eng'),
-    OCR_MIN_TEXT_CHARACTERS_PER_PAGE: z.coerce.number().int().min(1).max(100_000).default(50),
     CHUNK_SIZE: z.coerce.number().int().min(100).max(100_000).default(1200),
     CHUNK_OVERLAP: z.coerce.number().int().min(0).max(50_000).default(200),
     MIN_CHUNK_SIZE: z.coerce.number().int().min(1).max(100_000).default(200),
@@ -140,16 +134,6 @@ const envSchema = z
     /** Qdrant collection holding manual chunk vectors. */
     QDRANT_MANUAL_COLLECTION: z.string().min(1).default('manual_chunks'),
 
-    // Incident memory (Phase 6)
-    /** Qdrant collection holding incident vectors - separate from manual chunks. */
-    QDRANT_INCIDENT_COLLECTION: z.string().min(1).default('incident_memory'),
-    INCIDENT_INDEX_RETRY_LIMIT: z.coerce.number().int().min(0).max(10).default(3),
-    INCIDENT_INDEX_RETRY_DELAY_MS: z.coerce.number().int().min(1_000).max(300_000).default(30_000),
-    INCIDENT_SIMILAR_LIMIT: z.coerce.number().int().min(1).max(25).default(10),
-
-    // Maintenance history lane (Phase 7)
-    MAINTENANCE_HISTORY_DAYS: z.coerce.number().int().min(1).max(3_650).default(365),
-    MAINTENANCE_CONTEXT_MAX_ITEMS: z.coerce.number().int().min(1).max(25).default(5),
 
     // Authentication (Phase 2 - now actively used)
     JWT_SECRET: secretSchema('JWT_SECRET'),
@@ -159,32 +143,19 @@ const envSchema = z
     JWT_ISSUER: z.string().default('itp-api'),
     JWT_AUDIENCE: z.string().default('itp-web'),
 
-    /**
-     * Account lockout. Slows credential stuffing without a shared cache: the
-     * counter lives on the user document, which is correct for a single-node
-     * deployment.
-     */
-    AUTH_MAX_FAILED_LOGINS: z.coerce.number().int().min(3).max(50).default(10),
-    AUTH_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
     /** Requests per window per IP against /auth/login and /auth/register. */
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).default(20),
     AUTH_RATE_LIMIT_WINDOW_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
 
-    /**
-     * Who may set an incident to resolved_confirmed.
-     *   self       - the technician who worked it (Phase 0 13.4 option A, default)
-     *   supervisor - manager/admin only (option B)
-     */
-    INCIDENT_CONFIRMATION_MODE: z.enum(['self', 'supervisor']).default('self'),
 
     /**
      * Optional bootstrap administrator, applied at startup only when the users
      * collection is EMPTY. Credentials come from the environment - never from
      * source. Leaving these unset is supported: use `npm run create-admin`.
      */
-    BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
-    BOOTSTRAP_ADMIN_USERNAME: z.string().min(3).max(32).optional(),
-    BOOTSTRAP_ADMIN_PASSWORD: z.string().optional(),
+    BOOTSTRAP_ADMIN_EMAIL: z.preprocess((v) => (v === '' ? undefined : v), z.string().email().optional()),
+    BOOTSTRAP_ADMIN_USERNAME: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(3).max(32).optional()),
+    BOOTSTRAP_ADMIN_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
 
     // Testing escape hatch: skip dependency probes in unit tests
     DISABLE_DEPENDENCY_CHECKS: booleanish,
@@ -283,11 +254,6 @@ export interface AppConfig {
   readonly storageRoot: string;
   readonly manualMaxFileSizeMb: number;
   readonly manualStoragePath: string;
-  readonly ocr: {
-    readonly enabled: boolean;
-    readonly language: string;
-    readonly minTextCharactersPerPage: number;
-  };
   readonly chunking: {
     readonly chunkSize: number;
     readonly chunkOverlap: number;
@@ -305,21 +271,8 @@ export interface AppConfig {
     readonly audience: string;
   };
   readonly auth: {
-    readonly maxFailedLogins: number;
-    readonly lockoutMinutes: number;
     readonly rateLimitMax: number;
     readonly rateLimitWindowMinutes: number;
-  };
-  readonly incidentConfirmationMode: 'self' | 'supervisor';
-  readonly incidentMemory: {
-    readonly qdrantCollection: string;
-    readonly indexRetryLimit: number;
-    readonly indexRetryDelayMs: number;
-    readonly similarLimit: number;
-  };
-  readonly maintenanceHistory: {
-    readonly days: number;
-    readonly maxContextItems: number;
   };
   readonly bootstrapAdmin:
     | { readonly email: string; readonly username: string; readonly password: string }
@@ -408,11 +361,6 @@ export function parseConfig(source: NodeJS.ProcessEnv = process.env): AppConfig 
       : path.resolve(repoRoot, env.STORAGE_ROOT),
     manualMaxFileSizeMb: env.MAX_MANUAL_FILE_SIZE_MB,
     manualStoragePath: env.MANUAL_STORAGE_PATH,
-    ocr: {
-      enabled: env.OCR_ENABLED,
-      language: env.OCR_LANGUAGE,
-      minTextCharactersPerPage: env.OCR_MIN_TEXT_CHARACTERS_PER_PAGE,
-    },
     chunking: {
       chunkSize: env.CHUNK_SIZE,
       chunkOverlap: env.CHUNK_OVERLAP,
@@ -430,21 +378,8 @@ export function parseConfig(source: NodeJS.ProcessEnv = process.env): AppConfig 
       audience: env.JWT_AUDIENCE,
     },
     auth: {
-      maxFailedLogins: env.AUTH_MAX_FAILED_LOGINS,
-      lockoutMinutes: env.AUTH_LOCKOUT_MINUTES,
       rateLimitMax: env.AUTH_RATE_LIMIT_MAX,
       rateLimitWindowMinutes: env.AUTH_RATE_LIMIT_WINDOW_MINUTES,
-    },
-    incidentConfirmationMode: env.INCIDENT_CONFIRMATION_MODE,
-    incidentMemory: {
-      qdrantCollection: env.QDRANT_INCIDENT_COLLECTION,
-      indexRetryLimit: env.INCIDENT_INDEX_RETRY_LIMIT,
-      indexRetryDelayMs: env.INCIDENT_INDEX_RETRY_DELAY_MS,
-      similarLimit: env.INCIDENT_SIMILAR_LIMIT,
-    },
-    maintenanceHistory: {
-      days: env.MAINTENANCE_HISTORY_DAYS,
-      maxContextItems: env.MAINTENANCE_CONTEXT_MAX_ITEMS,
     },
     bootstrapAdmin:
       env.BOOTSTRAP_ADMIN_EMAIL && env.BOOTSTRAP_ADMIN_USERNAME && env.BOOTSTRAP_ADMIN_PASSWORD

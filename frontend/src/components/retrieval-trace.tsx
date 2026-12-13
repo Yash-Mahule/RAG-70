@@ -48,16 +48,6 @@ export function RetrievalTrace({ message, onClose }: Props): JSX.Element {
       className: 'source-caption--manual',
       count: metaNumber(metadata, ['semanticMatches', 'semantic_matches']),
     },
-    {
-      label: 'Historical incidents',
-      className: 'source-caption--incident',
-      count: metaNumber(metadata, ['historicalMatches', 'historical_matches']),
-    },
-    {
-      label: 'Maintenance records',
-      className: 'source-caption--maintenance',
-      count: metaNumber(metadata, ['maintenanceItems', 'maintenance_items']),
-    },
   ];
 
   return (
@@ -104,11 +94,7 @@ export function RetrievalTrace({ message, onClose }: Props): JSX.Element {
               {message.sources.map((source) => (
                 <li key={source.sourceId}>
                   <code>{source.sourceId}</code>{' '}
-                  {source.sourceType === 'incident'
-                    ? `Historical incident ${source.incidentNumber ?? ''}`
-                    : source.sourceType === 'maintenance'
-                      ? `Maintenance record · ${source.manualTitle}`
-                      : `${source.manualTitle}${source.manualVersion ? `, v${source.manualVersion}` : ''}`}
+                  {`${source.manualTitle}${source.manualVersion ? `, v${source.manualVersion}` : ''}`}
                 </li>
               ))}
             </ul>

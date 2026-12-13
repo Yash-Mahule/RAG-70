@@ -16,7 +16,7 @@ from typing import Any
 from app.rag.types import CitationReport, RetrievalHit, SourceRef
 
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
-_SOURCE_ID = re.compile(r"\b(source|history|maint)-(\d+)\b", re.IGNORECASE)
+_SOURCE_ID = re.compile(r"\b(source)-(\d+)\b", re.IGNORECASE)
 _PAGE_MENTION = re.compile(
     r"\b(?:pp?\.?|pages?)\s*(\d+)(?:\s*[–-]\s*(\d+))?",
     re.IGNORECASE,
@@ -89,7 +89,7 @@ def validate_citations(
     sources: list[SourceRef],
     hits: list[RetrievalHit],
 ) -> tuple[dict[str, Any], str, CitationReport]:
-    allowed_ids = { (s.source_id or "").lower() for s in sources }
+    allowed_ids = {(s.source_id or "").lower() for s in sources}
     cited = extract_cited_ids(payload, answer_text)
     dropped = [cid for cid in cited if cid not in allowed_ids]
     valid_ids = [cid for cid in cited if cid in allowed_ids]
@@ -116,7 +116,6 @@ def validate_citations(
     cleaned_payload["cited_source_ids"] = valid_ids
 
     valid = not dropped and not extra_pages
-    # Empty cited_source_ids is acceptable: the application attaches sources.
     report = CitationReport(
         valid=valid or (not dropped and repaired),
         dropped=dropped,

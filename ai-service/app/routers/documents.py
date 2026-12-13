@@ -31,10 +31,6 @@ class ManualMeta(BaseModel):
 
 
 class ProcessOptions(BaseModel):
-    force_ocr: bool = False
-    ocr_enabled: bool = True
-    ocr_language: str = "eng"
-    ocr_min_text_characters_per_page: int = 50
     chunk_size: int = 1200
     chunk_overlap: int = 200
     min_chunk_size: int = 200
@@ -61,7 +57,7 @@ async def documents_process(
     request: Request,
     _auth: None = Depends(require_internal_token),
 ) -> dict[str, Any]:
-    """Run the full document pipeline for one manual (synchronous).
+    """Run the digital PDF processing pipeline for one manual (synchronous).
 
     The caller (Express) runs this inside a background worker, so the upload
     request is never held open. Express persists the returned pages/chunks and

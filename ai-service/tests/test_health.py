@@ -97,7 +97,7 @@ class TestSystemInfoEndpoint:
         assert response.status_code == 200
         data = response.json()["data"]
         assert data["service"] == "rag-service"
-        assert "Phase 5" in data["phase"]
+        assert "70% MVP" in data["phase"]
         assert data["pythonVersion"]
 
     def test_phase_5_conversation_context_enabled(
@@ -107,7 +107,7 @@ class TestSystemInfoEndpoint:
         data = client.get(f"{api_prefix}/system/info").json()["data"]
         features = data["features"]
         assert features["pdf_extraction"] is True
-        assert features["ocr"] is True
+        assert "ocr" not in features
         assert features["chunking"] is True
         assert features["embeddings"] is True
         assert features["vector_indexing"] is True

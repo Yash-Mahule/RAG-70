@@ -32,11 +32,8 @@ CAPABILITY_BY_DEPENDENCY: dict[str, list[str]] = {
     "mongodb": ["job_progress_reporting"],
 }
 
-# Phase 5: conversation-aware RAG. Incident memory and maintenance
-# intelligence remain later phases and are not advertised.
-PHASE_5_FEATURES: dict[str, bool] = {
+MVP_FEATURES: dict[str, bool] = {
     "pdf_extraction": True,
-    "ocr": True,
     "chunking": True,
     "embeddings": True,
     "vector_indexing": True,
@@ -72,12 +69,7 @@ async def health(request: Request) -> dict:
 
 @router.get("/ready", summary="Dependency readiness")
 async def ready(request: Request) -> dict:
-    """Real dependency probes.
-
-    In Phase 1 no dependency is REQUIRED: the service exposes only health
-    endpoints, so it is genuinely usable while Qdrant and Ollama are down.
-    Their absence is reported honestly as `degraded`.
-    """
+    """Real dependency probes."""
     settings = get_settings()
     started = time.perf_counter()
 
@@ -112,10 +104,7 @@ async def ready(request: Request) -> dict:
 
 @router.get("/system/info", summary="Service and build information")
 async def system_info(request: Request) -> dict:
-    """Non-sensitive build facts.
-
-    Reports WHICH dependencies are configured, never WHERE they live.
-    """
+    """Non-sensitive build facts."""
     settings = get_settings()
 
     payload = SystemInfoPayload(
@@ -125,10 +114,10 @@ async def system_info(request: Request) -> dict:
         apiPrefix=settings.RAG_API_PREFIX,
         pythonVersion=sys.version.split()[0],
         platform=f"{platform.system()} {platform.machine()}",
-        phase="Phase 5 - Conversational Troubleshooting",
+        phase="70% MVP - Core Digital PDF Manual RAG",
         startedAt=_STARTED_AT.isoformat().replace("+00:00", "Z"),
         uptimeSeconds=_uptime_seconds(),
-        features=PHASE_5_FEATURES,
+        features=MVP_FEATURES,
         configuredDependencies=["qdrant", "ollama", "mongodb"],
     )
     return success_envelope(payload.model_dump(), get_request_id(request))

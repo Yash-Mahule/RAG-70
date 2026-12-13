@@ -1,8 +1,4 @@
-"""FastAPI application for the document-processing and RAG service.
-
-Phase 4: retrieval (exact + semantic), evidence-grounded RAG, citation
-validation and refusal. Conversation memory, incident history and
-maintenance intelligence remain out of scope.
+"""FastAPI application for the digital PDF document-processing and RAG service.
 
 This service is INTERNAL. It must never be reachable from a browser; only the
 Express API calls it, over the internal Docker network.
@@ -25,7 +21,6 @@ from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestContextMiddleware, get_request_id
 from app.routers import documents as documents_router
 from app.routers import health as health_router
-from app.routers import incidents as incidents_router
 from app.routers import indexing as indexing_router
 from app.routers import rag as rag_router
 from app.routers import retrieval as retrieval_router
@@ -49,18 +44,14 @@ log = get_logger()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Startup and shutdown.
-
-    Storage directories are created eagerly so a permissions problem surfaces
-    at boot rather than during the first upload in Phase 3.
-    """
+    """Startup and shutdown."""
     storage_root = settings.storage_root_path
-    for sub in ("manuals", "processed", "page-images", "temporary"):
+    for sub in ("manuals", "processed", "temporary"):
         (storage_root / sub).mkdir(parents=True, exist_ok=True)
 
     log.info(
         "service_starting",
-        phase="Phase 4 - Retrieval Engine and RAG Pipeline",
+        phase="70% MVP - Digital PDF Manual RAG",
         environment=settings.PYTHON_ENV,
         api_prefix=settings.RAG_API_PREFIX,
         qdrant_url=settings.QDRANT_URL,
@@ -77,13 +68,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="ITP RAG Service",
     description=(
-        "Internal document-processing and RAG service. "
-        "Phase 4: retrieval, evidence-grounded generation, citation validation."
+        "Internal digital PDF document-processing and grounded RAG service."
     ),
     version="0.1.0",
     lifespan=lifespan,
-    # Docs are useful locally but are noise (and a small information leak) in
-    # production.
     docs_url=None if settings.is_production else "/docs",
     redoc_url=None,
     openapi_url=None if settings.is_production else "/openapi.json",
@@ -202,7 +190,6 @@ app.include_router(documents_router.router, prefix=settings.RAG_API_PREFIX)
 app.include_router(indexing_router.router, prefix=settings.RAG_API_PREFIX)
 app.include_router(retrieval_router.router, prefix=settings.RAG_API_PREFIX)
 app.include_router(rag_router.router, prefix=settings.RAG_API_PREFIX)
-app.include_router(incidents_router.router, prefix=settings.RAG_API_PREFIX)
 
 
 @app.get("/healthz", include_in_schema=False)

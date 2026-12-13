@@ -14,11 +14,9 @@ import type { LoginResponse, PublicUser, UserRole } from '@itp/shared';
 import {
   collections,
   SCHEMA_VERSION,
-  USER_PUBLIC_PROJECTION,
   type UserDoc,
 } from '../../database/collections.js';
 import { ApiError } from '../../core/api-error.js';
-import { getConfig } from '../../config/env.js';
 import {
   getDummyHash,
   hashPassword,
@@ -58,28 +56,14 @@ export interface RegisterInput {
   email: string;
   password: string;
   fullName: string;
-  /** Only honoured when an admin creates the account. */
-  role?: UserRole;
 }
 
 export interface RegisterContext {
-  /** The acting admin, when this is an admin-initiated creation. */
-  actorRole?: UserRole;
-  actorId?: ObjectId | null;
-  actorUsername?: string | null;
   requestId?: string;
 }
 
 /**
- * Create an account.
- *
- * ROLE RULES:
- *  - Self-registration always produces a `viewer`, whatever the body says.
- *    This is the single most important line in the file: without it, anyone
- *    who can reach /auth/register becomes an admin.
- *  - Only an admin may choose a role.
- *  - The FIRST account ever created becomes an admin, because otherwise a
- *    fresh install has no way in. That path is audited explicitly.
+ * Create a user account (single-role MVP authentication).
  */
 export async function register(
   db: Db,
@@ -95,24 +79,7 @@ export async function register(
   }
 
   const users = collections.users(db);
-  const isFirstUser = (await users.estimatedDocumentCount()) === 0;
-
-  let role: UserRole;
-  let roleReason: string;
-
-  if (isFirstUser) {
-    role = 'admin';
-    roleReason = 'first_user_bootstrap';
-  } else if (context.actorRole === 'admin') {
-    role = input.role ?? 'viewer';
-    roleReason = 'admin_assigned';
-  } else {
-    // Self-registration. The requested role is ignored, not rejected, so an
-    // attacker learns nothing from probing.
-    role = 'viewer';
-    roleReason = 'self_registration_default';
-  }
-
+  const role: UserRole = 'user';
   const now = new Date();
   const doc: Omit<UserDoc, '_id'> = {
     username: input.username,
@@ -121,8 +88,7 @@ export async function register(
     full_name: input.fullName,
     role,
     is_active: true,
-    // Admin-created accounts must rotate the temporary password on first use.
-    must_change_password: roleReason === 'admin_assigned',
+    must_change_password: false,
     token_version: 0,
     refresh_tokens: [],
     failed_login_count: 0,
@@ -140,23 +106,19 @@ export async function register(
     created = { ...(doc as UserDoc), _id: result.insertedId };
   } catch (error) {
     if (isDuplicateKeyError(error)) {
-      // Deliberately generic: enumerating which of the two collided would
-      // confirm an account exists.
       throw new ApiError('CONFLICT', 'An account with that email or username already exists.');
     }
     throw duplicateKeyToApiError(error, 'Could not create the account.');
   }
 
   await audit.record(db, {
-    action: isFirstUser ? audit.AUDIT_ACTIONS.userCreated : audit.AUDIT_ACTIONS.register,
-    actor: context.actorId
-      ? { id: context.actorId, username: context.actorUsername, role: context.actorRole }
-      : { id: created._id, username: created.username, role: created.role },
+    action: audit.AUDIT_ACTIONS.register,
+    actor: { id: created._id, username: created.username, role: created.role },
     entityType: 'user',
     entityId: created._id,
-    severity: isFirstUser ? 'security' : 'notice',
+    severity: 'notice',
     requestId: context.requestId ?? null,
-    metadata: { role, role_reason: roleReason },
+    metadata: { role },
   });
 
   return toPublicUser(created);
@@ -179,7 +141,6 @@ export async function login(
   input: LoginInput,
   requestId?: string,
 ): Promise<LoginResponse & { refreshToken: string }> {
-  const config = getConfig();
   const users = collections.users(db);
 
   const user = await users.findOne(
@@ -202,52 +163,17 @@ export async function login(
     throw genericFailure;
   }
 
-  // Lockout check happens before password verification: a locked account
-  // should not be a password oracle.
-  if (user.locked_until && user.locked_until.getTime() > Date.now()) {
-    await audit.record(db, {
-      action: audit.AUDIT_ACTIONS.loginLocked,
-      actor: { id: user._id, username: user.username, role: user.role },
-      entityType: 'user',
-      entityId: user._id,
-      outcome: 'denied',
-      severity: 'security',
-      requestId: requestId ?? null,
-    });
-    throw new ApiError(
-      'RATE_LIMITED',
-      'Too many failed sign-in attempts. Please try again later.',
-    );
-  }
-
   const passwordOk = await verifyPassword(user.password_hash, input.password);
 
   if (!passwordOk) {
-    const failures = (user.failed_login_count ?? 0) + 1;
-    const shouldLock = failures >= config.auth.maxFailedLogins;
-
-    await users.updateOne(
-      { _id: user._id },
-      {
-        $set: {
-          failed_login_count: shouldLock ? 0 : failures,
-          locked_until: shouldLock
-            ? new Date(Date.now() + config.auth.lockoutMinutes * 60_000)
-            : (user.locked_until ?? null),
-          updated_at: new Date(),
-        },
-      },
-    );
-
     await audit.record(db, {
       action: audit.AUDIT_ACTIONS.loginFailure,
       actor: { id: user._id, username: user.username, role: user.role },
       entityType: 'user',
       entityId: user._id,
       outcome: 'failure',
-      severity: shouldLock ? 'security' : 'warning',
+      severity: 'warning',
       requestId: requestId ?? null,
-      metadata: { failed_attempts: failures, locked: shouldLock },
     });
 
     throw genericFailure;
@@ -491,18 +417,4 @@ export async function changePassword(
     severity: 'security',
     requestId: requestId ?? null,
   });
-}
-
-/**
- * List active users (assignment pickers). Manager/admin only - the route
- * gate holds `user.read_all`. Organization scope is enforced by the caller's
- * org; users without an explicit org resolve to the default organization.
- */
-export async function listUsers(db: Db) {
-  const users = await collections
-    .users(db)
-    .find({ is_deleted: false }, { projection: USER_PUBLIC_PROJECTION })
-    .sort({ username: 1 })
-    .toArray();
-  return users.map(toPublicUser);
 }

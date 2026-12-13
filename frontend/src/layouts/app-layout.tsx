@@ -11,7 +11,6 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { Capability } from '@itp/shared';
 import { useAuth } from '../lib/auth';
-import { roleLabel } from '../lib/permissions';
 import { DropdownMenu } from '../components/ui';
 import './app-layout.css';
 
@@ -33,20 +32,10 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'Operations',
     entries: [
       { to: '/dashboard', label: 'Dashboard', icon: '▦', end: true },
-      { to: '/machines', label: 'Machines', icon: '⚙', capability: 'machine.read' },
       { to: '/machine-models', label: 'Machine Models', icon: '▤', capability: 'machine_model.read' },
+      { to: '/machines', label: 'Machines', icon: '⚙', capability: 'machine.read' },
       { to: '/manuals', label: 'Manuals', icon: '📄', capability: 'manual.read' },
-      { to: '/jobs', label: 'Document Processing', icon: '◷', capability: 'manual_processing_job.read' },
-      { to: '/conversations', label: 'Troubleshooting Assistant', icon: '💬', capability: 'conversation.read_own' },
-      { to: '/incidents', label: 'Incidents', icon: '⚠', capability: 'incident.read' },
-      { to: '/maintenance', label: 'Maintenance', icon: '🔧', capability: 'maintenance.read' },
-    ],
-  },
-  {
-    title: 'Administration',
-    entries: [
-      { to: '/users', label: 'Users', icon: '👤', capability: 'user.read_all' },
-      { to: '/settings', label: 'Settings', icon: '✦' },
+      { to: '/conversations', label: 'Troubleshooting Chat', icon: '💬', capability: 'conversation.read_own' },
     ],
   },
   {
@@ -110,7 +99,7 @@ export function AppLayout(): JSX.Element {
           </span>
           <span className="app-brand__text">
             <span className="app-brand__name">Industrial Troubleshooting</span>
-            <span className="app-brand__sub">Maintenance intelligence · local-first</span>
+            <span className="app-brand__sub">Manual RAG · local-first</span>
           </span>
         </Link>
         {navContent}
@@ -174,7 +163,6 @@ export function AppLayout(): JSX.Element {
                     </span>
                     <span className="user-menu__name">
                       {user.fullName || user.username}
-                      <span className="user-menu__role">{roleLabel(user.role)}</span>
                     </span>
                   </span>
                 }
@@ -204,9 +192,7 @@ export function AppLayout(): JSX.Element {
         <footer className="app-footer" role="contentinfo">
           <p className="safety-disclaimer" data-testid="safety-disclaimer">
             <strong>Safety notice:</strong> answers are generated from your indexed manuals and
-            are fallible. Always verify against the machine documentation before acting — manual
-            evidence is authoritative; historical and maintenance context is supplementary and
-            never proves a diagnosis.
+            are fallible. Always verify against the machine documentation before acting.
           </p>
           <p className="app-footer__meta">
             Runs fully locally · No cloud AI services · Decision support only

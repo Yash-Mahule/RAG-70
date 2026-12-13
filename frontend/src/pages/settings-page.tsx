@@ -12,7 +12,6 @@ import { useToast } from '../lib/toast';
 import { formatDate } from '../lib/format';
 import {
   Alert,
-  Badge,
   Button,
   Card,
   DescriptionList,
@@ -21,7 +20,6 @@ import {
   PasswordInput,
   TextInput,
 } from '../components/ui';
-import { rolePresentation } from '../lib/user-labels';
 import './page.css';
 
 export function SettingsPage(): JSX.Element {
@@ -91,7 +89,7 @@ export function SettingsPage(): JSX.Element {
     <div className="page">
       <PageHeader
         title="Settings"
-        description="Your account and profile. Permissions are assigned per role by administrators."
+        description="Your account profile and password."
         breadcrumbs={[{ label: 'Settings' }]}
       />
 
@@ -99,7 +97,6 @@ export function SettingsPage(): JSX.Element {
         <Card>
           <div className="section-head">
             <h2>Account</h2>
-            <Badge presentation={rolePresentation(user.role)} size="sm" />
           </div>
           <DescriptionList
             items={[
@@ -108,7 +105,6 @@ export function SettingsPage(): JSX.Element {
               { label: 'Email', value: user.email },
               { label: 'Account created', value: formatDate(user.createdAt, false) },
               { label: 'Last login', value: formatDate(user.lastLoginAt) },
-              { label: 'Organization', value: 'Your organization (single-organization deployment)' },
             ]}
           />
         </Card>

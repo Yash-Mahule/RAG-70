@@ -24,7 +24,7 @@ import type { UserRole } from '@itp/shared';
 
 let app: Express;
 let db: Db;
-let users: Record<UserRole, TestUser>;
+let users: Awaited<ReturnType<typeof createAllRoles>>;
 
 beforeAll(async () => {
   ({ app, db } = await setupTestApp());
@@ -106,21 +106,11 @@ describe('POST /rag/answer', () => {
 });
 
 describe('POST /rag/debug', () => {
-  it('forbids a technician (audit_log.read required)', async () => {
+  it('allows an authenticated user through to the RAG client (503 when FastAPI is down)', async () => {
     const { modelId } = await seedMachine(app, users.admin);
     const res = await request(app)
       .post(`${PREFIX}/rag/debug`)
       .set(...auth(users.technician))
-      .send({ query: 'E-104', machineModelId: modelId });
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe('FORBIDDEN');
-  });
-
-  it('allows an admin through to the RAG client (503 when FastAPI is down)', async () => {
-    const { modelId } = await seedMachine(app, users.admin);
-    const res = await request(app)
-      .post(`${PREFIX}/rag/debug`)
-      .set(...auth(users.admin))
       .send({ query: 'E-104', machineModelId: modelId });
     expect(res.status).toBe(503);
   });

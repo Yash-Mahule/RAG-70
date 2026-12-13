@@ -27,7 +27,7 @@ export function ragRoutes(): Router {
   router.post(
     '/rag/debug',
     authenticate(),
-    authorize('audit_log.read'),
+    authorize('manual.read'),
     limiter,
     asyncHandler(controller.debug),
   );

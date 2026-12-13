@@ -35,27 +35,19 @@ beforeEach(async () => {
 });
 
 describe('POST /auth/register', () => {
-  it('creates the first account as an admin so a fresh install is usable', async () => {
+  it('registers a user with the single MVP role', async () => {
     const res = await request(app).post(`${PREFIX}/auth/register`).send({
-      username: 'first_admin',
+      username: 'first_user',
       email: 'first@example.test',
       password: TEST_PASSWORD,
-      fullName: 'First Admin',
+      fullName: 'First User',
     });
 
     expect(res.status).toBe(201);
-    expect(res.body.data.user.role).toBe('admin');
+    expect(res.body.data.user.role).toBe('user');
   });
 
-  it('forces every subsequent self-registration to viewer, ignoring a requested role', async () => {
-    await request(app).post(`${PREFIX}/auth/register`).send({
-      username: 'owner',
-      email: 'owner@example.test',
-      password: TEST_PASSWORD,
-      fullName: 'Owner',
-    });
-
-    // The privilege-escalation attempt: ask for admin as an anonymous caller.
+  it('rejects unknown fields such as role on /auth/register', async () => {
     const res = await request(app).post(`${PREFIX}/auth/register`).send({
       username: 'sneaky',
       email: 'sneaky@example.test',
@@ -64,27 +56,7 @@ describe('POST /auth/register', () => {
       role: 'admin',
     });
 
-    expect(res.status).toBe(201);
-    expect(res.body.data.user.role).toBe('viewer');
-  });
-
-  it('lets an authenticated admin choose the role', async () => {
-    const admin = await createUser(app, db, 'admin');
-
-    const res = await request(app)
-      .post(`${PREFIX}/auth/register`)
-      .set(...auth(admin))
-      .send({
-        username: 'new_manager',
-        email: 'new_manager@example.test',
-        password: TEST_PASSWORD,
-        fullName: 'New Manager',
-        role: 'manager',
-      });
-
-    expect(res.status).toBe(201);
-    expect(res.body.data.user.role).toBe('manager');
-    expect(res.body.data.user.mustChangePassword).toBe(true);
+    expect(res.status).toBe(422);
   });
 
   it('never returns the password hash', async () => {
@@ -183,7 +155,7 @@ describe('POST /auth/register', () => {
 
 describe('POST /auth/login', () => {
   it('returns an access token, a refresh token and the user', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
 
     const res = await request(app)
       .post(`${PREFIX}/auth/login`)
@@ -193,11 +165,11 @@ describe('POST /auth/login', () => {
     expect(res.body.data.accessToken).toBeTruthy();
     expect(res.body.data.refreshToken).toBeTruthy();
     expect(res.body.data.tokenType).toBe('Bearer');
-    expect(res.body.data.user.role).toBe('technician');
+    expect(res.body.data.user.role).toBe('user');
   });
 
   it('returns an identical error for an unknown email and a wrong password', async () => {
-    const user = await createUser(app, db, 'viewer');
+    const user = await createUser(app, db, 'user', 'unknowncheck');
 
     const unknown = await request(app)
       .post(`${PREFIX}/auth/login`)
@@ -222,7 +194,7 @@ describe('POST /auth/login', () => {
   });
 
   it('refuses a deactivated account', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
     await collections
       .users(db)
       .updateOne({ email: user.email }, { $set: { is_active: false } });
@@ -235,27 +207,8 @@ describe('POST /auth/login', () => {
     expect(res.body.error.message).toMatch(/deactivated/i);
   });
 
-  it('locks the account after repeated failures', async () => {
-    const user = await createUser(app, db, 'viewer', 'locktarget');
-
-    // Default AUTH_MAX_FAILED_LOGINS is 10.
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      await request(app)
-        .post(`${PREFIX}/auth/login`)
-        .send({ email: user.email, password: 'Definitely-Wrong-1!' });
-    }
-
-    // Even the CORRECT password is now refused, and with a distinct code.
-    const res = await request(app)
-      .post(`${PREFIX}/auth/login`)
-      .send({ email: user.email, password: TEST_PASSWORD });
-
-    expect(res.status).toBe(429);
-    expect(res.body.error.code).toBe('RATE_LIMITED');
-  });
-
   it('writes an audit entry for a successful sign-in', async () => {
-    const user = await createUser(app, db, 'manager');
+    const user = await createUser(app, db, 'user', 'audittarget');
 
     const entry = await collections
       .auditLogs(db)
@@ -278,7 +231,7 @@ describe('POST /auth/login', () => {
 
 describe('GET /auth/me', () => {
   it('returns the caller and never their hash', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
 
     const res = await request(app)
       .get(`${PREFIX}/auth/me`)
@@ -307,7 +260,7 @@ describe('GET /auth/me', () => {
 
   it('rejects a token signed with the wrong secret', async () => {
     const jwt = await import('jsonwebtoken');
-    const forged = jwt.default.sign({ sub: '000000000000000000000000', role: 'admin', tv: 0 }, 'wrong-secret');
+    const forged = jwt.default.sign({ sub: '000000000000000000000000', role: 'user', tv: 0 }, 'wrong-secret');
 
     const res = await request(app)
       .get(`${PREFIX}/auth/me`)
@@ -317,7 +270,7 @@ describe('GET /auth/me', () => {
   });
 
   it('rejects a token whose user was deactivated after issuance', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
     await collections
       .users(db)
       .updateOne({ email: user.email }, { $set: { is_active: false } });
@@ -333,7 +286,7 @@ describe('GET /auth/me', () => {
 
 describe('POST /auth/refresh', () => {
   it('exchanges a refresh token for a new pair', async () => {
-    const user = await createUser(app, db, 'viewer');
+    const user = await createUser(app, db, 'user');
 
     const res = await request(app)
       .post(`${PREFIX}/auth/refresh`)
@@ -346,7 +299,7 @@ describe('POST /auth/refresh', () => {
   });
 
   it('revokes the whole family when a rotated token is replayed', async () => {
-    const user = await createUser(app, db, 'viewer');
+    const user = await createUser(app, db, 'user');
 
     const first = await request(app)
       .post(`${PREFIX}/auth/refresh`)
@@ -367,7 +320,7 @@ describe('POST /auth/refresh', () => {
   });
 
   it('stores refresh tokens hashed, never in plaintext', async () => {
-    const user = await createUser(app, db, 'viewer');
+    const user = await createUser(app, db, 'user');
     const stored = await collections.users(db).findOne({ email: user.email });
 
     expect(stored?.refresh_tokens.length).toBeGreaterThan(0);
@@ -388,7 +341,7 @@ describe('POST /auth/refresh', () => {
 
 describe('POST /auth/logout', () => {
   it('invalidates the presented refresh token', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
 
     const out = await request(app)
       .post(`${PREFIX}/auth/logout`)
@@ -403,7 +356,7 @@ describe('POST /auth/logout', () => {
   });
 
   it('invalidates outstanding access tokens when logging out everywhere', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
 
     await request(app)
       .post(`${PREFIX}/auth/logout`)
@@ -426,7 +379,7 @@ describe('POST /auth/logout', () => {
 
 describe('POST /auth/change-password', () => {
   it('changes the password and invalidates existing sessions', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
     const newPassword = 'An0ther-Strong-Pass!77';
 
     const res = await request(app)
@@ -450,7 +403,7 @@ describe('POST /auth/change-password', () => {
   });
 
   it('refuses when the current password is wrong', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
 
     const res = await request(app)
       .post(`${PREFIX}/auth/change-password`)
@@ -461,7 +414,7 @@ describe('POST /auth/change-password', () => {
   });
 
   it('refuses a weak new password', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
 
     const res = await request(app)
       .post(`${PREFIX}/auth/change-password`)
@@ -474,7 +427,7 @@ describe('POST /auth/change-password', () => {
 
 describe('PATCH /users/me', () => {
   it('updates the display name', async () => {
-    const user = await createUser(app, db, 'viewer');
+    const user = await createUser(app, db, 'user');
 
     const res = await request(app)
       .patch(`${PREFIX}/users/me`)
@@ -486,7 +439,7 @@ describe('PATCH /users/me', () => {
   });
 
   it('refuses a self-service role change', async () => {
-    const user = await createUser(app, db, 'technician');
+    const user = await createUser(app, db, 'user');
 
     const res = await request(app)
       .patch(`${PREFIX}/users/me`)
@@ -499,11 +452,11 @@ describe('PATCH /users/me', () => {
     const after = await request(app)
       .get(`${PREFIX}/auth/me`)
       .set(...auth(user));
-    expect(after.body.data.user.role).toBe('technician');
+    expect(after.body.data.user.role).toBe('user');
   });
 
   it('refuses a self-service activation change', async () => {
-    const user = await createUser(app, db, 'viewer');
+    const user = await createUser(app, db, 'user');
 
     const res = await request(app)
       .patch(`${PREFIX}/users/me`)

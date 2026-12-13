@@ -20,13 +20,11 @@ import {
   type HealthResponse,
   type MachineStatus,
   type MachineType,
-  type MaintenanceType,
   type PaginationMeta,
   type ProcessingStatus,
   type PublicUser,
   type ReadinessResponse,
   type SystemInfoResponse,
-  type UserRole,
 } from '@itp/shared';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api/v1';
@@ -273,6 +271,97 @@ export async function uploadMultipart<T>({
   });
 }
 
+function parseDownloadFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      // fall through to quoted/plain filename
+    }
+  }
+  const plainMatch = /filename="([^"]+)"|filename=([^;]+)/i.exec(header);
+  const raw = plainMatch?.[1] ?? plainMatch?.[2];
+  return raw ? raw.trim() : fallback;
+}
+
+/**
+ * Authenticated file download using Bearer token + Blob object URL.
+ * Plain anchor hrefs cannot send the Authorization header.
+ */
+async function downloadBinary(
+  path: string,
+  fallbackFilename: string,
+  timeoutMs = 60_000,
+): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const token = tokenGetter();
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      method: 'GET',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      signal: controller.signal,
+      credentials: 'same-origin',
+    });
+  } catch {
+    if (controller.signal.aborted) {
+      throw new ApiClientError('TIMEOUT', `Download timed out after ${timeoutMs / 1000}s.`);
+    }
+    throw new ApiClientError('NETWORK_ERROR', 'Cannot reach the API. Is the backend running?');
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    let parsed: ApiResponse<unknown> | null = null;
+    try {
+      parsed = (await response.json()) as ApiResponse<unknown>;
+    } catch {
+      // ignore non-JSON error body
+    }
+    if (parsed && isApiFailure(parsed)) {
+      if (response.status === 401) unauthorizedHandler?.();
+      throw new ApiClientError(
+        parsed.error.code,
+        parsed.error.message,
+        response.status,
+        parsed.error.requestId,
+        parsed.error.details,
+      );
+    }
+    if (response.status === 401) unauthorizedHandler?.();
+    throw new ApiClientError(
+      'MALFORMED_RESPONSE',
+      `Download failed (HTTP ${response.status}).`,
+      response.status,
+    );
+  }
+
+  const blob = await response.blob();
+  const filename = parseDownloadFilename(
+    response.headers.get('Content-Disposition'),
+    fallbackFilename,
+  );
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Domain types (mirror the Express `*View` shapes; @itp/shared enums for values)
 // ---------------------------------------------------------------------------
@@ -293,7 +382,6 @@ export interface ConversationSummary {
   issueSummary: string | null;
   errorCodes: string[];
   symptoms: string[];
-  incidentIds: string[];
   lastMessageAt: string | null;
   messageCount: number;
   createdAt: string;
@@ -310,14 +398,6 @@ export interface MessageSource {
   pageEnd: number;
   sectionTitle: string | null;
   excerpt: string | null;
-  sourceType?: 'manual' | 'incident' | 'maintenance';
-  incidentNumber?: string | null;
-  maintenanceId?: string | null;
-  daysBeforeIncident?: number | null;
-  correlationStrength?: 'strong' | 'moderate' | 'weak' | null;
-  causalClaim?: boolean;
-  notedByManual?: boolean;
-  notedByManualSourceId?: string | null;
 }
 
 export interface MessageRecord {
@@ -359,8 +439,6 @@ export interface ManualPageRecord {
   pageNumber: number;
   width: number | null;
   height: number | null;
-  ocrApplied: boolean;
-  ocrConfidence: number | null;
   charCount: number | null;
 }
 
@@ -380,54 +458,10 @@ export interface ProcessingJob {
   totalChunks: number | null;
   processedChunks: number;
   extractionMethod: string | null;
-  ocrUsed: boolean;
   embeddingModel: string | null;
   machineModelId: string | null;
   createdAt?: string;
   updatedAt?: string;
-}
-
-export interface MaintenanceRecord {
-  id: string;
-  machineId: string;
-  machineModelId: string;
-  machineLabel?: string | null;
-  machineModelLabel?: string | null;
-  maintenanceType: MaintenanceType | string;
-  title: string;
-  description: string | null;
-  performedAt: string;
-  performedBy: string | null;
-  performedByName?: string | null;
-  performedByExternal: string | null;
-  workOrderRef: string | null;
-  partsReplaced: Array<{ partNumber: string; name: string | null; quantity: number }>;
-  componentsServiced: string[];
-  measurements: Array<{ name: string; value: number; unit: string | null; inSpec: boolean | null }>;
-  durationMinutes: number | null;
-  downtimeMinutes: number | null;
-  nextDueAt: string | null;
-  relatedIncidentId: string | null;
-  notes: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface MachineTimelineEvent {
-  id: string;
-  kind: 'maintenance' | 'incident';
-  at: string;
-  title: string;
-  actorId: string | null;
-  actorUsername: string | null;
-  maintenanceType?: string | null;
-  partsReplaced?: Array<{ partNumber: string; name: string | null }>;
-  incidentId?: string | null;
-  incidentNumber?: string | null;
-  eventType?: string | null;
-  previous?: unknown;
-  next?: unknown;
-  note?: string | null;
 }
 
 export interface TechnicianActionRecord {
@@ -456,8 +490,6 @@ export interface MachineRecord {
   commissionedAt: string | null;
   criticality: Criticality | string | null;
   notes: string | null;
-  lastMaintenanceAt: string | null;
-  openIncidentCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -491,7 +523,6 @@ export interface ManualRecord {
   documentNumber: string | null;
   documentVersion: string | null;
   revision: string | null;
-  isCurrentVersion: boolean;
   isActive: boolean;
   language: string;
   originalFilename: string;
@@ -502,7 +533,6 @@ export interface ManualRecord {
   processingStatus: ProcessingStatus | string;
   processingVersion: string | null;
   extractionMethod: string | null;
-  ocrUsed: boolean;
   indexedChunkCount: number;
   indexedAt: string | null;
   processedAt: string | null;
@@ -520,157 +550,11 @@ export interface ManualProcessingStatus {
   pageCount: number | null;
   indexedChunkCount: number;
   extractionMethod: string | null;
-  ocrUsed: boolean;
   failureReason: string | null;
   latestJob: ProcessingJob | null;
 }
 
-export interface UserRecord {
-  id: string;
-  username: string;
-  email: string;
-  fullName: string;
-  role: UserRole | string;
-  isActive: boolean;
-  mustChangePassword: boolean;
-  lastLoginAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
 // ---------------------------------------------------------------------------
-// Incidents (Phase 6)
-// ---------------------------------------------------------------------------
-
-export interface IncidentRecord {
-  id: string;
-  incidentNumber: string;
-  organizationId: string;
-  title: string;
-  description: string;
-  source: string;
-  machineId: string;
-  machineModelId: string;
-  machineLabel?: string | null;
-  machineModelLabel?: string | null;
-  conversationId: string | null;
-  manualId: string | null;
-  manualVersion: string | null;
-  manualTitle?: string | null;
-  reportedBy: string;
-  reportedByName?: string | null;
-  assignedTo: string | null;
-  assignedToName?: string | null;
-  severity: string;
-  priority: string;
-  status: string;
-  issueStatus: string;
-  symptoms: string[];
-  errorCodes: string[];
-  operatingConditions: string[];
-  firstObservedAt: string;
-  lastObservedAt: string | null;
-  rootCause: {
-    text: string | null;
-    status: string;
-    confirmationNote: string | null;
-    confirmedBy: string | null;
-    confirmedAt: string | null;
-    rejectedBy: string | null;
-    rejectedAt: string | null;
-    rejectionReason: string | null;
-  };
-  temporaryFix: {
-    description: string;
-    result: string | null;
-    status: string;
-    confirmedBy: string | null;
-    confirmedAt: string | null;
-    notes: string | null;
-    recordedBy: string;
-    recordedAt: string;
-  } | null;
-  permanentFix: {
-    description: string;
-    result: string | null;
-    status: string;
-    confirmedBy: string | null;
-    confirmedAt: string | null;
-    notes: string | null;
-    recordedBy: string;
-    recordedAt: string;
-  } | null;
-  resolutionSummary: string | null;
-  resolvedBy: string | null;
-  resolvedAt: string | null;
-  closedBy: string | null;
-  closedAt: string | null;
-  reopenedBy: string | null;
-  reopenedAt: string | null;
-  tags: string[];
-  attachments: Array<{ id: string; fileName: string; mimeType: string; sizeBytes: number; uploadedBy: string; uploadedAt: string }>;
-  embeddingStatus: string;
-  embeddingError: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface IncidentActionRecord {
-  id: string;
-  incidentId: string;
-  organizationId: string;
-  actionType: string;
-  description: string;
-  performedBy: string | null;
-  sourceMessageId: string | null;
-  sourceSuggestionId: string | null;
-  sourceManualId: string | null;
-  sourceManualVersion: string | null;
-  result: string | null;
-  resultStatus: string;
-  confirmed: boolean;
-  confirmedBy: string | null;
-  confirmedAt: string | null;
-  notes: string | null;
-  performedAt: string;
-  createdAt: string;
-}
-
-export interface SimilarIncidentRecord {
-  incidentId: string;
-  incidentNumber: string;
-  title: string;
-  machineId: string | null;
-  machineModelId: string;
-  status: string;
-  issueStatus: string;
-  severity: string;
-  errorCodes: string[];
-  symptoms: string[];
-  rootCauseStatus: string;
-  confirmedRootCause: string | null;
-  confirmedFix: string | null;
-  resolutionSummary: string | null;
-  resolvedAt: string | null;
-  createdAt: string;
-  similarityScore: number;
-  similarityReasons: string[];
-  confirmed: boolean;
-}
-
-export interface IncidentTimelineEventRecord {
-  id: string;
-  sequence: number;
-  type: string;
-  at: string;
-  actorId: string | null;
-  actorUsername: string | null;
-  previous?: unknown;
-  next?: unknown;
-  note: string | null;
-  metadata?: Record<string, unknown>;
-}
-
 // ---------------------------------------------------------------------------
 // The client
 // ---------------------------------------------------------------------------
@@ -706,14 +590,12 @@ export const apiClient = {
     }),
   updateMe: (body: { fullName?: string }) =>
     dataOf<{ user: PublicUser }>('/users/me', { method: 'PATCH', body }),
-  listUsers: () => dataOf<{ users: UserRecord[] }>('/users'),
   registerUser: (body: {
     username: string;
     email: string;
     password: string;
     fullName: string;
-    role?: UserRole;
-  }) => dataOf<{ user: UserRecord }>('/auth/register', { method: 'POST', body }),
+  }) => dataOf<{ user: PublicUser }>('/auth/register', { method: 'POST', body }),
 
   // --- Machines -------------------------------------------------------------
   listMachines: (query: Record<string, string | number | undefined> = {}) =>
@@ -728,17 +610,6 @@ export const apiClient = {
       method: 'DELETE',
       body: reason ? { reason } : {},
     }),
-  getMachineTimeline: (machineId: string, kind: 'all' | 'maintenance' | 'incident' = 'all') =>
-    dataOf<{
-      machine: {
-        id: string;
-        assetTag: string;
-        displayName: string | null;
-        modelLabel: string | null;
-        openIncidentCount: number;
-      };
-      timeline: MachineTimelineEvent[];
-    }>(`/machines/${machineId}/timeline?kind=${kind}&limit=100`),
 
   // --- Machine models -------------------------------------------------------
   listModels: (query: Record<string, string | number | undefined> = {}) =>
@@ -761,6 +632,8 @@ export const apiClient = {
   listManuals: (query: Record<string, string | number | undefined> = {}) =>
     request<ManualRecord[]>(`/manuals${toQueryString({ limit: 100, ...query })}`),
   getManual: (id: string) => dataOf<{ manual: ManualRecord }>(`/manuals/${id}`),
+  downloadManual: (id: string, fallbackFilename?: string) =>
+    downloadBinary(`/manuals/${id}/download`, fallbackFilename ?? 'manual.pdf'),
   uploadManual: (form: FormData, onProgress?: (percent: number) => void, signal?: AbortSignal) =>
     uploadMultipart<{ manual: ManualRecord; processingJob: { id: string; status: string } }>({
       path: '/manuals',
@@ -795,19 +668,6 @@ export const apiClient = {
     dataOf<{ jobId: string }>(`/manual-processing-jobs/${jobId}/retry`, {
       method: 'POST',
       body: {},
-    }),
-
-  // --- Maintenance ----------------------------------------------------------
-  listMaintenance: (query: Record<string, string | number | undefined> = {}) =>
-    request<MaintenanceRecord[]>(`/maintenance${toQueryString(query)}`),
-  getMaintenance: (id: string) =>
-    dataOf<{ maintenanceRecord: MaintenanceRecord }>(`/maintenance/${id}`),
-  createMaintenance: (body: Record<string, unknown>) =>
-    dataOf<{ maintenanceRecord: MaintenanceRecord }>('/maintenance', { method: 'POST', body }),
-  updateMaintenance: (id: string, body: Record<string, unknown>) =>
-    dataOf<{ maintenanceRecord: MaintenanceRecord }>(`/maintenance/${id}`, {
-      method: 'PATCH',
-      body,
     }),
 
   // --- Conversations --------------------------------------------------------
@@ -875,109 +735,6 @@ export const apiClient = {
     dataOf<{ conversation: ConversationSummary }>(`/conversations/${id}/archive`, {
       method: 'POST',
       body: {},
-    }),
-  createIncidentFromConversation: (conversationId: string, body: Record<string, unknown>) =>
-    dataOf<{ incident: IncidentRecord; importedActions: number }>(
-      `/conversations/${conversationId}/create-incident`,
-      { method: 'POST', body },
-    ),
-
-  // --- Incidents ------------------------------------------------------------
-  listIncidents: (query: Record<string, string | number | undefined> = {}) =>
-    request<IncidentRecord[]>(`/incidents${toQueryString(query)}`),
-  getIncident: (id: string) => dataOf<{ incident: IncidentRecord }>(`/incidents/${id}`),
-  createIncident: (body: Record<string, unknown>) =>
-    dataOf<{ incident: IncidentRecord }>('/incidents', { method: 'POST', body }),
-  updateIncident: (id: string, body: Record<string, unknown>) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}`, { method: 'PATCH', body }),
-  changeIncidentStatus: (id: string, status: string, reason?: string) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/status`, {
-      method: 'PATCH',
-      body: reason ? { status, reason } : { status },
-    }),
-  changeIssueStatus: (id: string, issueStatus: string, note?: string) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/issue-status`, {
-      method: 'PATCH',
-      body: note ? { issueStatus, note } : { issueStatus },
-    }),
-  closeIncident: (id: string, resolutionSummary: string) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/close`, {
-      method: 'POST',
-      body: { resolutionSummary },
-    }),
-  reopenIncident: (id: string, reason: string) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/reopen`, {
-      method: 'POST',
-      body: { reason },
-    }),
-  deleteIncident: (id: string, reason: string) =>
-    dataOf<{ incident: { id: string; incidentNumber: string; status: string } }>(
-      `/incidents/${id}`,
-      { method: 'DELETE', body: { reason } },
-    ),
-  getIncidentTimeline: (id: string) =>
-    dataOf<{ timeline: IncidentTimelineEventRecord[] }>(`/incidents/${id}/timeline`),
-  listIncidentActions: (id: string) =>
-    request<IncidentActionRecord[]>(`/incidents/${id}/actions?limit=100`),
-  recordIncidentAction: (id: string, body: Record<string, unknown>) =>
-    dataOf<{ action: IncidentActionRecord }>(`/incidents/${id}/actions`, { method: 'POST', body }),
-  confirmIncidentAction: (id: string, actionId: string, note: string) =>
-    dataOf<{ action: IncidentActionRecord }>(`/incidents/${id}/actions/${actionId}/confirm`, {
-      method: 'POST',
-      body: { note },
-    }),
-  updateRootCause: (id: string, body: Record<string, unknown>) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/root-cause`, {
-      method: 'PATCH',
-      body,
-    }),
-  confirmRootCause: (id: string, note: string) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/root-cause/confirm`, {
-      method: 'POST',
-      body: { note },
-    }),
-  rejectRootCause: (id: string, reason: string) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/root-cause/reject`, {
-      method: 'POST',
-      body: { reason },
-    }),
-  getRootCauseHistory: (id: string) =>
-    dataOf<{
-      history: Array<{
-        at: string;
-        by: string;
-        byUsername: string | null;
-        from: string;
-        to: string;
-        note: string | null;
-        text: string | null;
-      }>;
-    }>(`/incidents/${id}/root-cause/history`),
-  recordTemporaryFix: (id: string, body: Record<string, unknown>) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/temporary-fix`, {
-      method: 'POST',
-      body,
-    }),
-  confirmTemporaryFix: (id: string, note: string, result?: string) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/temporary-fix/confirm`, {
-      method: 'POST',
-      body: result ? { note, result } : { note },
-    }),
-  recordPermanentFix: (id: string, body: Record<string, unknown>) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/permanent-fix`, {
-      method: 'POST',
-      body,
-    }),
-  confirmPermanentFix: (id: string, note: string, result?: string) =>
-    dataOf<{ incident: IncidentRecord }>(`/incidents/${id}/permanent-fix/confirm`, {
-      method: 'POST',
-      body: result ? { note, result } : { note },
-    }),
-  getSimilarIncidents: (id: string) =>
-    dataOf<{ similar: SimilarIncidentRecord[] }>(`/incidents/${id}/similar`),
-  reindexIncident: (id: string) =>
-    dataOf<{ incident: { id: string; embeddingStatus: string } }>(`/incidents/${id}/reindex`, {
-      method: 'POST',
     }),
 };
 

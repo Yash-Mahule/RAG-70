@@ -16,6 +16,7 @@ import {
 import { useApi } from '../lib/use-api';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
+import { useManualDownload } from '../hooks/use-manual-download';
 import { formatBytes, formatDate, titleCase } from '../lib/format';
 import {
   Alert,
@@ -36,6 +37,7 @@ export function ManualDetailPage(): JSX.Element {
   const { id = '' } = useParams();
   const { can } = useAuth();
   const toast = useToast();
+  const { downloadingId, downloadManual } = useManualDownload();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -56,7 +58,6 @@ export function ManualDetailPage(): JSX.Element {
           pageCount: manual.pageCount,
           indexedChunkCount: manual.indexedChunkCount,
           extractionMethod: manual.extractionMethod,
-          ocrUsed: manual.ocrUsed,
           failureReason: manual.failureReason,
           latestJob: null,
         };
@@ -127,6 +128,15 @@ export function ManualDetailPage(): JSX.Element {
         description={manual.description ?? undefined}
         actions={
           <>
+            {can('manual.read') && (
+              <Button
+                variant="secondary"
+                loading={downloadingId === manual.id}
+                onClick={() => void downloadManual(manual)}
+              >
+                Download PDF
+              </Button>
+            )}
             {canReprocess && (
               <Button variant="primary" loading={busy} onClick={() => void reprocess()}>
                 {failed ? 'Retry processing' : 'Reindex manual'}
@@ -185,11 +195,9 @@ export function ManualDetailPage(): JSX.Element {
             { label: 'Document number', value: manual.documentNumber ?? '—' },
             { label: 'Language', value: manual.language || '—' },
             { label: 'Manufacturer', value: manual.manufacturer ?? '—' },
-            { label: 'Current version', value: manual.isCurrentVersion ? 'Yes' : 'No (superseded)' },
             { label: 'Pages', value: manual.pageCount ?? '—' },
             { label: 'Indexed chunks', value: manual.indexedChunkCount || '—' },
             { label: 'Extraction', value: manual.extractionMethod ? titleCase(manual.extractionMethod.replace(/_/g, ' ')) : '—' },
-            { label: 'OCR used', value: manual.ocrUsed ? 'Yes' : 'No' },
             { label: 'Processed at', value: formatDate(manual.processedAt) },
           ]}
         />
@@ -232,7 +240,6 @@ export function ManualDetailPage(): JSX.Element {
               <p className="page__note">
                 {job.processedPages}/{job.totalPages} pages
                 {job.totalChunks ? ` · ${job.processedChunks}/${job.totalChunks} chunks` : ''}
-                {job.ocrUsed ? ' · OCR fallback used' : ''}
               </p>
             )}
           </>

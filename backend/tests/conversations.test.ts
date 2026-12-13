@@ -23,7 +23,7 @@ import * as ragClient from '../src/modules/manuals/rag-client.service.js';
 
 let app: Express;
 let db: Db;
-let users: Record<UserRole, TestUser>;
+let users: Awaited<ReturnType<typeof createAllRoles>>;
 let answerRagMock: ReturnType<typeof vi.spyOn>;
 
 beforeAll(async () => {
@@ -84,7 +84,6 @@ async function seedManual(modelId: string, version = '2.1') {
     machine_model_id: new ObjectId(modelId),
     document_type: 'service',
     document_version: version,
-    is_current_version: true,
     is_active: true,
     language: 'en',
     original_filename: 'hydraulic.pdf',
@@ -470,7 +469,7 @@ describe('technician actions and issue status', () => {
 
 describe('authorization', () => {
   it('hides another technician’s conversation and blocks their messages', async () => {
-    const other = await createUser(app, db, 'technician', 'tech_other');
+    const other = await createUser(app, db, 'user', 'tech_other');
     const seeded = await seedMachine(app, users.admin);
     const created = await request(app)
       .post(`${PREFIX}/conversations`)
@@ -484,22 +483,6 @@ describe('authorization', () => {
       .set(...auth(users.technician))
       .send({ content: 'Why is error E-104 appearing?' });
     expect([404, 403]).toContain(msg.status);
-  });
-
-  it('lets a manager read any conversation', async () => {
-    const { conversationId } = await openConversation();
-    const res = await request(app)
-      .get(`${PREFIX}/conversations/${conversationId}`)
-      .set(...auth(users.manager));
-    expect(res.status).toBe(200);
-  });
-
-  it('forbids a viewer from creating conversations', async () => {
-    const res = await request(app)
-      .post(`${PREFIX}/conversations`)
-      .set(...auth(users.viewer))
-      .send({ title: 'Nope' });
-    expect(res.status).toBe(403);
   });
 });
 

@@ -204,3 +204,55 @@ describe('apiClient failure handling', () => {
     }
   });
 });
+
+
+describe('apiClient.downloadManual', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches the PDF with auth and triggers a download using Content-Disposition filename', async () => {
+    const pdfBlob = new Blob(['%PDF-1.4\n'], { type: 'application/pdf' });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({
+        'Content-Disposition': 'attachment; filename="vf2-manual.pdf"',
+      }),
+      blob: async () => pdfBlob,
+    } as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const createObjectUrl = vi.fn().mockReturnValue('blob:mock-url');
+    const revokeObjectUrl = vi.fn();
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: createObjectUrl,
+      revokeObjectURL: revokeObjectUrl,
+    });
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    await apiClient.downloadManual('m1', 'fallback.pdf');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/manuals/m1/download',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(createObjectUrl).toHaveBeenCalledWith(pdfBlob);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces JSON API errors as ApiClientError when download fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(jsonResponse(failureEnvelope('NOT_FOUND', 'Manual file not found.'), 404)),
+    );
+
+    await expect(apiClient.downloadManual('missing')).rejects.toThrowError('Manual file not found.');
+  });
+});

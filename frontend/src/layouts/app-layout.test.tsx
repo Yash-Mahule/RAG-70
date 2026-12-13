@@ -30,8 +30,8 @@ describe('AppLayout', () => {
     renderLayout();
     const disclaimer = screen.getByTestId('safety-disclaimer');
     expect(disclaimer).toBeInTheDocument();
-    expect(disclaimer).toHaveTextContent(/manual evidence is authoritative/i);
-    expect(disclaimer).toHaveTextContent(/never proves a diagnosis/i);
+    expect(disclaimer).toHaveTextContent(/indexed manuals/i);
+    expect(disclaimer).toHaveTextContent(/always verify/i);
   });
 
   it('keeps the disclaimer visible when signed in', async () => {
@@ -43,7 +43,7 @@ describe('AppLayout', () => {
         username: 'tech',
         email: 'tech@example.test',
         fullName: 'Tech',
-        role: 'technician',
+        role: 'user',
         isActive: true,
         mustChangePassword: false,
         lastLoginAt: null,

@@ -13,6 +13,7 @@ import { apiClient, type MachineModelRecord, type ManualRecord } from '../lib/ap
 import { useApi } from '../lib/use-api';
 import { useAuth } from '../lib/auth';
 import { useDebouncedValue } from '../hooks/use-debounced-value';
+import { useManualDownload } from '../hooks/use-manual-download';
 import { formatBytes, formatDate, titleCase } from '../lib/format';
 import {
   Badge,
@@ -33,6 +34,7 @@ const PAGE_SIZE = 15;
 
 export function ManualsPage(): JSX.Element {
   const { can } = useAuth();
+  const { downloadingId, downloadManual } = useManualDownload();
   const [searchInput, setSearchInput] = useState('');
   const search = useDebouncedValue(searchInput, 300);
   const [modelFilter, setModelFilter] = useState(() => {
@@ -178,6 +180,7 @@ export function ManualsPage(): JSX.Element {
                     <th className="num">Pages</th>
                     <th className="num">Size</th>
                     <th>Uploaded</th>
+                    {can('manual.read') && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -185,11 +188,6 @@ export function ManualsPage(): JSX.Element {
                     <tr key={manual.id}>
                       <td>
                         <Link to={`/manuals/${manual.id}`}>{manual.title}</Link>
-                        {!manual.isCurrentVersion && (
-                          <span className="muted" style={{ marginLeft: 6, fontSize: '0.75rem' }}>
-                            (superseded)
-                          </span>
-                        )}
                       </td>
                       <td>
                         {manual.machineModelLabel
@@ -209,6 +207,19 @@ export function ManualsPage(): JSX.Element {
                       <td className="num">{manual.pageCount ?? '—'}</td>
                       <td className="num">{formatBytes(manual.fileSizeBytes)}</td>
                       <td>{formatDate(manual.createdAt, false)}</td>
+                      {can('manual.read') && (
+                        <td>
+                          <Button
+                            variant="ghost"
+                            className="btn--sm"
+                            loading={downloadingId === manual.id}
+                            onClick={() => void downloadManual(manual)}
+                            aria-label={`Download ${manual.title}`}
+                          >
+                            Download
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

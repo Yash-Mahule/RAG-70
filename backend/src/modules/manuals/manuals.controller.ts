@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import type { Request, Response } from 'express';
 import { ApiError, successEnvelope } from '../../core/api-error.js';
 import {
@@ -13,6 +14,7 @@ import * as service from './manuals.service.js';
 import { reprocessManual, requireLiveManual } from './manual-processing.service.js';
 import { toJobView } from './manual-processing-jobs.service.js';
 import {
+  chunkIdParamSchema,
   createManualSchema,
   listChunksSchema,
   listManualsSchema,
@@ -37,7 +39,6 @@ function rejectPipelineOwnedFields(body: unknown): void {
     'processing_status',
     'processingVersion',
     'extractionMethod',
-    'ocrUsed',
     'indexedChunkCount',
     'indexedAt',
     'processedAt',
@@ -107,6 +108,32 @@ export async function getById(req: Request, res: Response): Promise<void> {
   res.status(200).json(successEnvelope({ manual }, req.requestId));
 }
 
+export async function download(req: Request, res: Response): Promise<void> {
+  const id = parseOrThrow(objectIdSchema, req.params.id);
+  const target = await service.getDownloadTarget(requireDb(), toObjectId(id));
+
+  res.setHeader('Content-Type', target.mimeType);
+  res.setHeader('Content-Length', String(target.fileSizeBytes));
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="${target.filename.replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(target.filename)}`,
+  );
+  res.setHeader('Cache-Control', 'no-store');
+
+  await new Promise<void>((resolve, reject) => {
+    const stream = createReadStream(target.absolutePath);
+    stream.on('error', reject);
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        stream.destroy();
+      }
+      resolve();
+    });
+    res.on('finish', resolve);
+    stream.pipe(res);
+  });
+}
+
 export async function update(req: Request, res: Response): Promise<void> {
   assertNoOperators(req.body);
   rejectPipelineOwnedFields(req.body);
@@ -159,11 +186,11 @@ export async function listChunks(req: Request, res: Response): Promise<void> {
 
 export async function getChunkById(req: Request, res: Response): Promise<void> {
   const manualId = parseOrThrow(objectIdSchema, req.params.id);
-  const chunkId = parseOrThrow(objectIdSchema, req.params.chunkId);
+  const chunkId = parseOrThrow(chunkIdParamSchema, req.params.chunkId);
   const chunk = await service.getChunkById(
     requireDb(),
     toObjectId(manualId),
-    toObjectId(chunkId),
+    chunkId,
   );
   res.status(200).json(successEnvelope({ chunk }, req.requestId));
 }

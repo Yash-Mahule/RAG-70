@@ -28,7 +28,7 @@ FROM node:20-alpine AS build
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/packages/shared/node_modules ./packages/shared/node_modules
+# (dependencies are hoisted to /app/node_modules)
 COPY package.json package-lock.json ./
 COPY packages/shared ./packages/shared
 COPY backend ./backend

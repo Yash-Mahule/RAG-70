@@ -1,10 +1,8 @@
-"""Page-aware PDF text extraction using PyMuPDF (fitz).
+"""Page-aware digital PDF text extraction using PyMuPDF (fitz).
 
-Extraction is the foundation: every later stage (OCR, cleaning, chunking)
-depends on page boundaries being preserved. Page numbers ALWAYS reflect the
-actual PDF page index (1-based). If extraction is impossible (corrupt or
-encrypted PDF) this module raises a clear, safe ServiceError instead of
-silently producing an empty result.
+Extraction preserves PDF page boundaries (1-based). If extraction is
+impossible (corrupt or encrypted PDF) this module raises a clear ServiceError
+instead of silently producing an empty result.
 """
 
 from __future__ import annotations
@@ -18,13 +16,10 @@ from app.core.logging import get_logger
 
 log = get_logger()
 
-# Token-ish white-space run that we collapse later; kept here for stats.
-_WS = "\t\r\n\x0c\x0b "
-
 
 @dataclass
 class PageExtraction:
-    """One extracted PDF page."""
+    """One extracted digital PDF page."""
 
     page_number: int
     raw_text: str
@@ -32,8 +27,6 @@ class PageExtraction:
     character_count: int = 0
     word_count: int = 0
     has_text: bool = False
-    ocr_used: bool = False
-    ocr_confidence: float | None = None
 
 
 def _count_words(text: str) -> int:
@@ -51,7 +44,7 @@ def _page_stats(text: str) -> dict[str, int | bool]:
 
 
 def extract_pdf_pages(file_path: str) -> list[PageExtraction]:
-    """Extract text from every page of a PDF, preserving page boundaries.
+    """Extract text from every page of a digital PDF, preserving page boundaries.
 
     Raises ServiceError(VALIDATION_ERROR) for a corrupt/encrypted PDF so the
     job fails clearly rather than producing a seemingly-processed empty result.
@@ -89,12 +82,3 @@ def extract_pdf_pages(file_path: str) -> list[PageExtraction]:
         return pages
     finally:
         doc.close()
-
-
-def detect_text_poor_pages(pages: list[PageExtraction], min_characters: int) -> list[int]:
-    """Return the 1-based page numbers that are text-poor (OCR candidates).
-
-    A page is text-poor when it has fewer than `min_characters` of extractable
-    text. This is the primary OCR trigger heuristic.
-    """
-    return [p.page_number for p in pages if p.character_count < min_characters]

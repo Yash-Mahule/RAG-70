@@ -9,6 +9,8 @@
  * A manual is NEVER manually marked `completed`; the pipeline does that after
  * every stage succeeds. The API keeps rejecting pipeline-owned fields.
  */
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
 import type { Db, Filter, ObjectId } from 'mongodb';
 import { ObjectId as BsonObjectId } from 'mongodb';
 import type { DocumentType, ManualScope, ProcessingStatus } from '@itp/shared';
@@ -38,8 +40,10 @@ import * as audit from '../audit/audit.service.js';
 import { requireLiveModel } from '../machine-models/machine-models.service.js';
 import { requireLiveMachine } from '../machines/machines.service.js';
 import {
+  manualStorageAbsPath,
   manualStoragePath,
   removeManualStorageDir,
+  sanitizeFilename,
   storeManualPdf,
   validatePdfUpload,
   type UploadedFileInfo,
@@ -68,7 +72,6 @@ export interface ManualView {
   documentNumber: string | null;
   documentVersion: string | null;
   revision: string | null;
-  isCurrentVersion: boolean;
   isActive: boolean;
   language: string;
   originalFilename: string;
@@ -79,7 +82,6 @@ export interface ManualView {
   processingStatus: ProcessingStatus;
   processingVersion: string | null;
   extractionMethod: string | null;
-  ocrUsed: boolean;
   indexedChunkCount: number;
   indexedAt: string | null;
   processedAt: string | null;
@@ -109,7 +111,6 @@ export function toView(doc: ManualDoc): ManualView {
     documentNumber: doc.document_number ?? null,
     documentVersion: doc.document_version ?? null,
     revision: doc.revision ?? null,
-    isCurrentVersion: doc.is_current_version,
     isActive: doc.is_active,
     language: doc.language,
     originalFilename: doc.original_filename,
@@ -120,7 +121,6 @@ export function toView(doc: ManualDoc): ManualView {
     processingStatus: doc.processing_status,
     processingVersion: doc.processing_version ?? null,
     extractionMethod: doc.extraction_method ?? null,
-    ocrUsed: doc.ocr_used ?? false,
     indexedChunkCount: doc.indexed_chunk_count ?? 0,
     indexedAt: doc.indexed_at ? doc.indexed_at.toISOString() : null,
     processedAt: doc.processed_at ? doc.processed_at.toISOString() : null,
@@ -146,7 +146,6 @@ export interface CreateUploadInput {
   documentVersion?: string;
   revision?: string;
   language?: string;
-  supersedesManualId?: string;
   /** Raw upload; validation and sha256 are computed server-side. */
   file: UploadedFileInfo;
 }
@@ -216,19 +215,6 @@ export async function createUpload(
   // Store the file (server-generated path; `wx` refuses to overwrite).
   await storeManualPdf(config.storageRoot, config.manualStoragePath, manualId.toHexString(), file.buffer);
 
-  let supersedes: ObjectId | null = null;
-  if (input.supersedesManualId) {
-    const previous = await collections
-      .manuals(db)
-      .findOne(liveFilter({ _id: toObjectId(input.supersedesManualId) }));
-    if (!previous) {
-      throw ApiError.validation('The superseded manual does not exist.', [
-        { field: 'supersedesManualId', issue: 'No live manual has this id.' },
-      ]);
-    }
-    supersedes = previous._id;
-  }
-
   const now = new Date();
   const doc: Omit<ManualDoc, '_id'> = {
     _id: manualId,
@@ -242,8 +228,6 @@ export async function createUpload(
     document_number: input.documentNumber ?? null,
     document_version: input.documentVersion ?? null,
     revision: input.revision ?? null,
-    supersedes_manual_id: supersedes,
-    is_current_version: true,
     language: input.language ?? 'en',
     original_filename: file.originalFilename,
     storage_path: storage,
@@ -254,7 +238,6 @@ export async function createUpload(
     processing_status: 'queued',
     processing_version: null,
     extraction_method: null,
-    ocr_used: null,
     indexed_chunk_count: 0,
     indexed_at: null,
     processed_at: null,
@@ -277,12 +260,6 @@ export async function createUpload(
       error,
       'A manual with this checksum already exists for this machine model.',
     );
-  }
-
-  if (supersedes) {
-    await collections
-      .manuals(db)
-      .updateOne({ _id: supersedes }, { $set: { is_current_version: false, updated_at: now } });
   }
 
   if (machineModelId) {
@@ -336,7 +313,6 @@ export interface ListQuery extends PaginationInput {
   createdFrom?: Date;
   createdTo?: Date;
   language?: string;
-  isCurrentVersion?: boolean;
   search?: string;
 }
 
@@ -352,7 +328,6 @@ export async function list(db: Db, query: ListQuery) {
   if (query.documentVersion) filter.document_version = query.documentVersion;
   if (query.uploadedBy) filter.uploaded_by = toObjectId(query.uploadedBy);
   if (query.language) filter.language = query.language;
-  if (query.isCurrentVersion !== undefined) filter.is_current_version = query.isCurrentVersion;
   if (query.createdFrom || query.createdTo) {
     filter.created_at = {};
     if (query.createdFrom) filter.created_at.$gte = query.createdFrom;
@@ -380,6 +355,48 @@ export async function getById(db: Db, id: ObjectId): Promise<ManualView> {
   return toView(doc);
 }
 
+export interface ManualDownloadTarget {
+  absolutePath: string;
+  filename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+}
+
+/** Resolve and validate the on-disk PDF path for downloading a live manual. */
+export async function getDownloadTarget(db: Db, id: ObjectId): Promise<ManualDownloadTarget> {
+  const doc = await requireLiveManual(db, id);
+  const config = getConfig();
+  const rootDir = path.resolve(config.storageRoot);
+  const absolutePath = path.resolve(manualStorageAbsPath(config.storageRoot, doc.storage_path));
+
+  // Defence in depth: ensure resolved storage path stays within storageRoot.
+  const rel = path.relative(rootDir, absolutePath);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw ApiError.notFound('Manual file not found.');
+  }
+
+  let stats;
+  try {
+    stats = await stat(absolutePath);
+  } catch {
+    throw ApiError.notFound('Manual file not found on storage.');
+  }
+  if (!stats.isFile()) {
+    throw ApiError.notFound('Manual file not found on storage.');
+  }
+
+  const sanitized = sanitizeFilename(doc.original_filename || '');
+  const baseName = sanitized || `${doc._id.toHexString()}.pdf`;
+  const filename = baseName.toLowerCase().endsWith('.pdf') ? baseName : `${baseName}.pdf`;
+
+  return {
+    absolutePath,
+    filename,
+    mimeType: 'application/pdf',
+    fileSizeBytes: stats.size,
+  };
+}
+
 export interface UpdateInput {
   title?: string;
   description?: string;
@@ -389,7 +406,6 @@ export interface UpdateInput {
   documentVersion?: string;
   revision?: string;
   language?: string;
-  isCurrentVersion?: boolean;
   isActive?: boolean;
 }
 
@@ -412,7 +428,6 @@ export async function update(
   if (input.documentVersion !== undefined) set.document_version = input.documentVersion;
   if (input.revision !== undefined) set.revision = input.revision;
   if (input.language !== undefined) set.language = input.language;
-  if (input.isCurrentVersion !== undefined) set.is_current_version = input.isCurrentVersion;
   if (input.isActive !== undefined) set.is_active = input.isActive;
 
   const updated = await collections
@@ -541,8 +556,6 @@ function toPageView(doc: ManualPageDoc) {
     wordCount: doc.word_count,
     hasText: doc.has_text,
     extractionMethod: doc.extraction_method,
-    ocrUsed: doc.ocr_used,
-    ocrConfidence: doc.ocr_confidence ?? null,
   };
 }
 
@@ -569,13 +582,25 @@ export function toChunkView(doc: ManualChunkDoc) {
   };
 }
 
-/** A single chunk by id, for citation previews (Phase 8). Scoped to the manual. */
-export async function getChunkById(db: Db, manualId: ObjectId, chunkId: ObjectId) {
+/** A single chunk by id or canonical "<manualId>:<chunkIndex>", for citation previews. Scoped to the manual. */
+export async function getChunkById(db: Db, manualId: ObjectId, chunkRef: ObjectId | string) {
   await requireLiveManual(db, manualId);
-  const doc = await collections.manualChunks(db).findOne({
-    _id: chunkId,
-    manual_id: manualId,
-  });
+  let doc: ManualChunkDoc | null = null;
+  if (typeof chunkRef !== 'string' || /^[0-9a-fA-F]{24}$/.test(chunkRef)) {
+    const id = typeof chunkRef === 'string' ? toObjectId(chunkRef) : chunkRef;
+    doc = await collections.manualChunks(db).findOne({
+      _id: id,
+      manual_id: manualId,
+    });
+  } else {
+    const match = /^([0-9a-fA-F]{24}):([0-9]+)$/.exec(chunkRef);
+    if (match && match[1]?.toLowerCase() === manualId.toHexString().toLowerCase()) {
+      doc = await collections.manualChunks(db).findOne({
+        manual_id: manualId,
+        chunk_index: Number(match[2]),
+      });
+    }
+  }
   if (!doc) throw ApiError.notFound('Chunk not found in this manual.');
   return toChunkView(doc);
 }

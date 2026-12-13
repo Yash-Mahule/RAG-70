@@ -21,7 +21,7 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 /** Ensure the storage tree exists and is writable before accepting traffic. */
 async function ensureStorageDirectories(config: AppConfig): Promise<void> {
   const root = path.resolve(config.storageRoot);
-  const subdirectories = ['manuals', 'processed', 'page-images', 'temporary'];
+  const subdirectories = ['manuals', 'processed', 'temporary'];
 
   await mkdir(root, { recursive: true });
   await Promise.all(

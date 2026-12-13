@@ -1,10 +1,4 @@
-"""Tests for the FastAPI document-processing service and internal endpoints.
-
-Mongo and Ollama/Qdrant are NOT reachable in the test environment, so these
-tests cover: internal-token enforcement, path-traversal rejection, and the
-pipeline end-to-end using mocked Ollama/Qdrant clients (a scanned PDF runs
-through OCR *detection* and the mock handles the missing Tesseract binary).
-"""
+"""Tests for the FastAPI digital PDF document-processing service and internal endpoints."""
 
 from __future__ import annotations
 
@@ -50,7 +44,6 @@ class TestPathTraversal:
             "machine_model_id": "c" * 24,
             "manual": {"title": "T"},
             "options": {
-                "ocr_enabled": False,
                 "embedding_model": "nomic-embed-text",
                 "collection_name": "manual_chunks",
             },
@@ -60,7 +53,6 @@ class TestPathTraversal:
             json=payload,
             headers={"X-Internal-Token": INTERNAL_TOKEN},
         )
-        # Should fail validation (path outside root) rather than read the file.
         assert resp.status_code in (422, 500)
         assert "outside the storage root" in resp.text or "not found" in resp.text
 
@@ -77,7 +69,6 @@ def _mock_ollama_and_qdrant(monkeypatch: pytest.MonkeyPatch) -> None:
             return {"model": self.model, "installed": [self.model]}
 
         async def embed(self, texts: list[str], prefix: str = "") -> list[list[float]]:
-            # Deterministic fake vector of dim 4, based on text hash.
             return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
 
         async def dimension_probe(self) -> int:
@@ -105,8 +96,6 @@ def _mock_ollama_and_qdrant(monkeypatch: pytest.MonkeyPatch) -> None:
         async def close(self) -> None:
             return None
 
-    # Patch the *imported* references in the orchestrating module, since it
-    # imports the classes by name at module load time.
     monkeypatch.setattr("app.services.document_processor.OllamaEmbeddingClient", FakeOllama)
     monkeypatch.setattr(
         "app.services.document_processor.new_qdrant_client",
@@ -119,7 +108,6 @@ class TestPipelineWithMocks:
         self, client: TestClient, api_prefix: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _mock_ollama_and_qdrant(monkeypatch)
-        # Copy the fixture into the storage root so the resolver finds it.
         from app.core.config import get_settings
 
         settings = get_settings()
@@ -138,7 +126,6 @@ class TestPipelineWithMocks:
                 "document_type": "service",
             },
             "options": {
-                "ocr_enabled": False,
                 "embedding_model": "nomic-embed-text",
                 "collection_name": "manual_chunks",
                 "chunk_size": 400,
@@ -157,12 +144,37 @@ class TestPipelineWithMocks:
         assert data["page_count"] == 3
         assert data["chunk_count"] > 0
         assert data["extraction_method"] == "native"
-        assert data["ocr_used"] is False
         assert data["embedding_dimension"] == 4
         for chunk in data["chunks"]:
             assert chunk["qdrant_point_id"]
             assert chunk["content_hash"]
             assert chunk["page_start"] >= 1
+
+    def test_rejects_scanned_pdf_without_extractable_text(
+        self, client: TestClient, api_prefix: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _mock_ollama_and_qdrant(monkeypatch)
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        target = settings.storage_root_path / "manuals" / "scanned123" / "original" / "source.pdf"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((FIXTURES / "scanned-manual.pdf").read_bytes())
+
+        payload = {
+            "job_id": "a" * 24,
+            "manual_id": "scanned123",
+            "storage_path": "manuals/scanned123/original/source.pdf",
+            "machine_model_id": "c" * 24,
+            "manual": {"title": "Scanned Manual"},
+        }
+        resp = client.post(
+            f"{api_prefix}/documents/process",
+            json=payload,
+            headers={"X-Internal-Token": INTERNAL_TOKEN},
+        )
+        assert resp.status_code == 422
+        assert "digital text-based PDF" in resp.text
 
     def test_missing_file_returns_error(
         self, client: TestClient, api_prefix: str, monkeypatch: pytest.MonkeyPatch
@@ -174,7 +186,6 @@ class TestPipelineWithMocks:
             "storage_path": "manuals/doesnotexist123/original/source.pdf",
             "machine_model_id": "c" * 24,
             "manual": {"title": "T"},
-            "options": {"ocr_enabled": False},
         }
         resp = client.post(
             f"{api_prefix}/documents/process",

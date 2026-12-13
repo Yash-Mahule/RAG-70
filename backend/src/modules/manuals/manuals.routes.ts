@@ -27,6 +27,7 @@ export function manualRoutes(): Router {
 
   router.get(base, authorize('manual.read'), asyncHandler(controller.list));
   router.get(`${base}/:id`, authorize('manual.read'), asyncHandler(controller.getById));
+  router.get(`${base}/:id/download`, authorize('manual.read'), asyncHandler(controller.download));
   router.post(base, authorize('manual.create'), manualUploadMiddleware(), asyncHandler(controller.create));
   router.patch(`${base}/:id`, authorize('manual.update'), asyncHandler(controller.update));
   router.delete(`${base}/:id`, authorize('manual.delete'), asyncHandler(controller.remove));

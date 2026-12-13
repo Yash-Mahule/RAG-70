@@ -60,14 +60,21 @@ class QdrantClientWrapper:
         try:
             info = await self.client.get_collection(name)
         except Exception:  # noqa: BLE001 - likely collection not found
-            # Collection absent -> create it.
-            await self.client.create_collection(
-                collection_name=name,
-                vectors_config=models.VectorParams(size=dimension, distance=models.Distance.COSINE),
-            )
-            await self._ensure_payload_indexes(name)
-            log.info("qdrant_collection_created", collection=name, dimension=dimension)
-            return {"created": True, "dimension": dimension, "distance": "cosine"}
+            # Collection absent -> create it (handle concurrent bootstrap race).
+            try:
+                await self.client.create_collection(
+                    collection_name=name,
+                    vectors_config=models.VectorParams(
+                        size=dimension, distance=models.Distance.COSINE
+                    ),
+                )
+                await self._ensure_payload_indexes(name)
+                log.info("qdrant_collection_created", collection=name, dimension=dimension)
+                return {"created": True, "dimension": dimension, "distance": "cosine"}
+            except Exception as exc:  # noqa: BLE001
+                if "already exists" not in str(exc).lower() and "409" not in str(exc):
+                    raise
+                info = await self.client.get_collection(name)
 
         vectors = info.config.params.vectors
         if isinstance(vectors, dict):

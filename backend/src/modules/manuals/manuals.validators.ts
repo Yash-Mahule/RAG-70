@@ -23,7 +23,6 @@ export const createManualSchema = z
     documentVersion: boundedText(1, 50, 'Document version').optional(),
     revision: boundedText(0, 50, 'Revision').optional(),
     language: z.string().min(2).max(35).optional(),
-    supersedesManualId: objectIdSchema.optional(),
   })
   .strict();
 
@@ -41,7 +40,6 @@ export const updateManualSchema = z
     documentVersion: boundedText(1, 50, 'Document version').optional(),
     revision: boundedText(0, 50, 'Revision').optional(),
     language: z.string().min(2).max(35).optional(),
-    isCurrentVersion: z.boolean().optional(),
     isActive: z.boolean().optional(),
   })
   .strict()
@@ -64,10 +62,6 @@ export const listManualsSchema = paginationSchema
     createdFrom: z.coerce.date().optional(),
     createdTo: z.coerce.date().optional(),
     language: z.string().max(35).optional(),
-    isCurrentVersion: z
-      .enum(['true', 'false'])
-      .transform((v) => v === 'true')
-      .optional(),
     search: z.string().max(200).optional(),
   })
   .strict();
@@ -100,3 +94,12 @@ export const listJobsSchema = paginationSchema
     jobType: z.string().max(40).optional(),
   })
   .strict();
+
+export const chunkIdParamSchema = z
+  .string()
+  .trim()
+  .refine(
+    (v) =>
+      objectIdSchema.safeParse(v).success || /^[0-9a-fA-F]{24}:[0-9]+$/.test(v),
+    { message: 'Must be a valid chunk id or "<manualId>:<chunkIndex>".' },
+  );

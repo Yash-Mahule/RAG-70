@@ -96,24 +96,24 @@ describe('GET /api/v1/system/info', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.service).toBe('backend');
-    expect(res.body.data.phase).toContain('Phase 7');
+    expect(res.body.data.phase).toContain('70% MVP');
     expect(res.body.data.apiPrefix).toBe(PREFIX);
   });
 
-  it('reports Phase 6+ capability flags accurately', async () => {
+  it('reports MVP capability flags accurately', async () => {
     const res = await request(app).get(`${PREFIX}/system/info`);
     const features = res.body.data.features;
 
     expect(features.authentication).toBe(true);
     expect(features.manualUpload).toBe(true);
     expect(features.documentProcessing).toBe(true);
-    expect(features.ocr).toBe(true);
     expect(features.embeddings).toBe(true);
     expect(features.vectorSearch).toBe(true);
     expect(features.ragAnswers).toBe(true);
-    expect(features.incidentManagement).toBe(true);
-    expect(features.incidentMemory).toBe(true);
-    expect(features.maintenanceHistory).toBe(true);
+    expect(features.ocr).toBeUndefined();
+    expect(features.incidentManagement).toBeUndefined();
+    expect(features.incidentMemory).toBeUndefined();
+    expect(features.maintenanceHistory).toBeUndefined();
   });
 
   it('lists dependency names but never their URLs or credentials', async () => {

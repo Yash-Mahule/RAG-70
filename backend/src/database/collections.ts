@@ -13,29 +13,19 @@
  */
 import type { Collection, Db, ObjectId } from 'mongodb';
 import type {
-  ActionResultStatus,
   ConversationStatus,
   Criticality,
   DocumentType,
-  FixStatus,
-  IncidentActionSourceType,
-  IncidentEmbeddingStatus,
-  IncidentSource,
-  IncidentStatus,
   IssueStatus,
   JobStatus,
   JobType,
   MachineStatus,
   MachineType,
-  MaintenanceType,
   ManualScope,
   MessageRole,
   MessageStatus,
   MessageType,
-  Priority,
   ProcessingStatus,
-  RootCauseStatus,
-  Severity,
   SuggestedActionStatus,
   TechnicianActionStatus,
   UserRole,
@@ -262,15 +252,13 @@ export interface ManualPageDoc extends BaseDoc {
   manual_id: ObjectId;
   /** Actual PDF page number, 1-based. Never derived from a running counter. */
   page_number: number;
-  /** Raw text exactly as the extractor/OCR produced it. Never mutated. */
+  /** Raw text as extracted from the digital PDF. Never mutated. */
   raw_text: string;
   cleaned_text: string;
   character_count: number;
   word_count: number;
   has_text: boolean;
   extraction_method: string;
-  ocr_used: boolean;
-  ocr_confidence?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +345,6 @@ export interface ConversationDoc extends BaseDoc, SoftDeletable {
   reopened_at?: Date | null;
   reopened_by?: ObjectId | null;
   issue_status_history: IssueStatusChange[];
-  incident_ids: ObjectId[];
 }
 
 export interface MessageSource {
@@ -422,216 +409,6 @@ export interface ConversationActionDoc extends BaseDoc {
 }
 
 // ---------------------------------------------------------------------------
-// organizations  (single-tenant today, but incidents are org-scoped so a
-// future multi-tenant deployment does not require a data migration)
-// ---------------------------------------------------------------------------
-
-export interface OrganizationDoc extends BaseDoc {
-  _id: ObjectId;
-  name: string;
-  slug: string;
-  is_active: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// incidents
-// ---------------------------------------------------------------------------
-
-export interface IncidentTimelineEvent {
-  _id: ObjectId;
-  sequence: number;
-  /** Stable event type code, e.g. `status_changed`, `action_recorded`. */
-  type: string;
-  at: Date;
-  actor_id?: ObjectId | null;
-  actor_username?: string | null;
-  previous?: unknown;
-  next?: unknown;
-  note?: string | null;
-  metadata?: Record<string, unknown> | null;
-}
-
-export interface RootCauseHistoryEntry {
-  at: Date;
-  by: ObjectId;
-  by_username?: string | null;
-  from: RootCauseStatus;
-  to: RootCauseStatus;
-  note: string | null;
-  text?: string | null;
-}
-
-/**
- * Root cause state. `confirmed` is reachable ONLY through the explicit
- * confirm endpoint; `rejected` only through the reject endpoint. AI output can
- * at most populate `suspected` via a conversation import, and even that is a
- * technician act (PATCH root-cause).
- */
-export interface IncidentRootCause {
-  text: string | null;
-  status: RootCauseStatus;
-  confirmation_note?: string | null;
-  confirmed_by?: ObjectId | null;
-  confirmed_at?: Date | null;
-  rejected_by?: ObjectId | null;
-  rejected_at?: Date | null;
-  rejection_reason?: string | null;
-  history: RootCauseHistoryEntry[];
-}
-
-export interface FixHistoryEntry {
-  at: Date;
-  by: ObjectId;
-  by_username?: string | null;
-  from: FixStatus | 'not_recorded';
-  to: FixStatus;
-  note: string | null;
-}
-
-/** A temporary or permanent fix. `confirmed` is a separate explicit act. */
-export interface IncidentFix {
-  description: string;
-  result?: string | null;
-  status: FixStatus;
-  recorded_by: ObjectId;
-  recorded_at: Date;
-  confirmed_by?: ObjectId | null;
-  confirmed_at?: Date | null;
-  notes?: string | null;
-  history: FixHistoryEntry[];
-}
-
-/** Metadata only - attachment bytes live on the local filesystem. */
-export interface IncidentAttachmentMeta {
-  id: string;
-  file_name: string;
-  mime_type: string;
-  size_bytes: number;
-  uploaded_by: ObjectId;
-  uploaded_at: Date;
-}
-
-export interface IncidentDoc extends BaseDoc, SoftDeletable, Attributed {
-  _id: ObjectId;
-  incident_number: string;
-  organization_id: ObjectId;
-  title: string;
-  description: string;
-  source: IncidentSource;
-  machine_id: ObjectId;
-  machine_model_id: ObjectId;
-  conversation_id?: ObjectId | null;
-  manual_id?: ObjectId | null;
-  manual_version?: string | null;
-  reported_by: ObjectId;
-  assigned_to?: ObjectId | null;
-  severity: Severity;
-  priority: Priority;
-  status: IncidentStatus;
-  issue_status: IssueStatus;
-  symptoms: string[];
-  /** Normalised (`E041` form) error codes; raw display text is kept in symptoms/description. */
-  error_codes: string[];
-  operating_conditions: string[];
-  first_observed_at: Date;
-  last_observed_at?: Date | null;
-  root_cause: IncidentRootCause;
-  temporary_fix?: IncidentFix | null;
-  permanent_fix?: IncidentFix | null;
-  resolution_summary?: string | null;
-  resolved_by?: ObjectId | null;
-  resolved_at?: Date | null;
-  closed_by?: ObjectId | null;
-  closed_at?: Date | null;
-  reopened_by?: ObjectId | null;
-  reopened_at?: Date | null;
-  tags: string[];
-  attachments: IncidentAttachmentMeta[];
-  /** Server-built free text backing the structured search. */
-  search_text: string;
-  /** Mongo is authoritative for indexing state; Qdrant is a derived index. */
-  embedding_status: IncidentEmbeddingStatus;
-  qdrant_point_id?: string | null;
-  embedding_error?: string | null;
-  embedding_updated_at?: Date | null;
-  /** Append-only chronological record. Historical events are never overwritten. */
-  timeline: IncidentTimelineEvent[];
-}
-
-// ---------------------------------------------------------------------------
-// incident_actions  (technician work AND AI suggestions, never conflated)
-// ---------------------------------------------------------------------------
-
-export interface PartReplaced {
-  part_number: string;
-  name?: string | null;
-  quantity?: number | null;
-  serial?: string | null;
-}
-
-export interface IncidentActionDoc extends BaseDoc {
-  _id: ObjectId;
-  incident_id: ObjectId;
-  /** Denormalised for org-scoped queries. Immutable once set. */
-  organization_id: ObjectId;
-  /**
-   * `technician` = a human did it; `assistant_suggestion` = the AI suggested
-   * it (NOT an action, and can never become confirmed); `manual` = copied
-   * from a manual; `other`.
-   */
-  action_type: IncidentActionSourceType;
-  description: string;
-  performed_by?: ObjectId | null;
-  source_message_id?: ObjectId | null;
-  source_suggestion_id?: string | null;
-  source_manual_id?: ObjectId | null;
-  source_manual_version?: string | null;
-  result?: string | null;
-  result_status: ActionResultStatus;
-  /** Only an explicit human confirmation sets this. AI can never confirm. */
-  confirmed: boolean;
-  confirmed_by?: ObjectId | null;
-  confirmed_at?: Date | null;
-  notes?: string | null;
-  performed_at: Date;
-  edited: boolean;
-  edit_history: { at: Date; by: ObjectId; previous_description: string }[];
-}
-
-// ---------------------------------------------------------------------------
-// maintenance_records
-// ---------------------------------------------------------------------------
-
-export interface MaintenanceMeasurement {
-  name: string;
-  value: number;
-  unit?: string | null;
-  in_spec?: boolean | null;
-}
-
-export interface MaintenanceRecordDoc extends BaseDoc, SoftDeletable, Attributed {
-  _id: ObjectId;
-  organization_id: ObjectId;
-  machine_id: ObjectId;
-  machine_model_id: ObjectId;
-  maintenance_type: MaintenanceType;
-  title: string;
-  description?: string | null;
-  performed_at: Date;
-  performed_by?: ObjectId | null;
-  performed_by_external?: string | null;
-  work_order_ref?: string | null;
-  parts_replaced: PartReplaced[];
-  components_serviced: string[];
-  measurements: MaintenanceMeasurement[];
-  duration_minutes?: number | null;
-  downtime_minutes?: number | null;
-  next_due_at?: Date | null;
-  related_incident_id?: ObjectId | null;
-  notes?: string | null;
-}
-
-// ---------------------------------------------------------------------------
 // audit_logs  (append-only)
 // ---------------------------------------------------------------------------
 
@@ -660,7 +437,6 @@ export interface AuditLogDoc {
 // ---------------------------------------------------------------------------
 
 export const COLLECTIONS = {
-  organizations: 'organizations',
   users: 'users',
   machineModels: 'machine_models',
   machines: 'machines',
@@ -671,15 +447,10 @@ export const COLLECTIONS = {
   conversations: 'conversations',
   messages: 'messages',
   conversationActions: 'conversation_actions',
-  incidents: 'incidents',
-  incidentActions: 'incident_actions',
-  maintenanceRecords: 'maintenance_records',
   auditLogs: 'audit_logs',
 } as const;
 
 export const collections = {
-  organizations: (db: Db): Collection<OrganizationDoc> =>
-    db.collection<OrganizationDoc>(COLLECTIONS.organizations),
   users: (db: Db): Collection<UserDoc> => db.collection<UserDoc>(COLLECTIONS.users),
   machineModels: (db: Db): Collection<MachineModelDoc> =>
     db.collection<MachineModelDoc>(COLLECTIONS.machineModels),
@@ -696,11 +467,6 @@ export const collections = {
   messages: (db: Db): Collection<MessageDoc> => db.collection<MessageDoc>(COLLECTIONS.messages),
   conversationActions: (db: Db): Collection<ConversationActionDoc> =>
     db.collection<ConversationActionDoc>(COLLECTIONS.conversationActions),
-  incidents: (db: Db): Collection<IncidentDoc> => db.collection<IncidentDoc>(COLLECTIONS.incidents),
-  incidentActions: (db: Db): Collection<IncidentActionDoc> =>
-    db.collection<IncidentActionDoc>(COLLECTIONS.incidentActions),
-  maintenanceRecords: (db: Db): Collection<MaintenanceRecordDoc> =>
-    db.collection<MaintenanceRecordDoc>(COLLECTIONS.maintenanceRecords),
   auditLogs: (db: Db): Collection<AuditLogDoc> => db.collection<AuditLogDoc>(COLLECTIONS.auditLogs),
 };
 

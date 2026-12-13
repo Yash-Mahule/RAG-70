@@ -5,12 +5,9 @@ from __future__ import annotations
 from app.core.config import Settings
 from app.rag.types import RagRuntimeConfig, RankingWeights
 
-PROMPT_VERSION = "rag-p7-v1"
+PROMPT_VERSION = "rag-mvp-v1"
 
-# all-minilm, the default embedding model, produces 384-d vectors. Deployments
-# using another model should set RAG_EXPECTED_EMBEDDING_DIMENSION explicitly;
-# the query path still asserts against the actual vector and Qdrant collection.
-DEFAULT_EMBEDDING_DIMENSION = 384
+DEFAULT_EMBEDDING_DIMENSION = 768
 
 
 def rag_config_from_settings(settings: Settings) -> RagRuntimeConfig:
@@ -44,7 +41,7 @@ def rag_config_from_settings(settings: Settings) -> RagRuntimeConfig:
         near_duplicate_threshold=settings.RAG_NEAR_DUPLICATE_THRESHOLD,
         weights=weights,
         log_query_text=settings.RAG_LOG_QUERY_TEXT,
-        chat_model=settings.OLLAMA_CHAT_MODEL or "llama3.1",
+        chat_model=settings.OLLAMA_CHAT_MODEL or "llama3.2:3b",
         embedding_model=settings.OLLAMA_EMBEDDING_MODEL,
         expected_embedding_dimension=expected_dim,
         prompt_version=PROMPT_VERSION,

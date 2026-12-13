@@ -1,8 +1,4 @@
-"""Environment validation tests for the RAG service.
-
-The promise "the service refuses to boot with a placeholder secret" is only
-real if it is tested.
-"""
+"""Environment validation tests for the RAG service."""
 
 from __future__ import annotations
 
@@ -39,7 +35,7 @@ class TestValidConfiguration:
         settings = build()
         assert settings.OLLAMA_EMBEDDING_MODEL == "nomic-embed-text"
         assert settings.MONGO_DB_NAME == "itp"
-        assert settings.OLLAMA_CHAT_MODEL == "llama3.1"
+        assert settings.OLLAMA_CHAT_MODEL == "llama3.2:3b"
         assert settings.RAG_TOP_K == 8
         assert settings.RAG_ALLOW_UNSUPPORTED_ANSWER is False
         assert settings.RAG_LOG_QUERY_TEXT is False
@@ -70,8 +66,6 @@ class TestSecretValidation:
             build(INTERNAL_SERVICE_TOKEN="tooshort")
 
     def test_rejects_missing_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # conftest exports INTERNAL_SERVICE_TOKEN for the app fixture; remove it
-        # so this test genuinely exercises the "absent variable" path.
         monkeypatch.delenv("INTERNAL_SERVICE_TOKEN", raising=False)
         with pytest.raises(ValueError, match="INTERNAL_SERVICE_TOKEN"):
             Settings(_env_file=None, PYTHON_ENV="test")  # type: ignore[call-arg]
@@ -87,7 +81,6 @@ class TestLocalOnlyEnforcement:
             build(MONGODB_URI="postgres://localhost/db")
 
     def test_accepts_empty_mongo_uri(self) -> None:
-        """The RAG service does not need MongoDB in Phase 1."""
         assert build(MONGODB_URI="").MONGODB_URI == ""
 
     def test_rejects_hosted_ai_endpoint(self) -> None:

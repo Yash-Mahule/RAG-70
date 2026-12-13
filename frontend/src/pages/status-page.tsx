@@ -14,19 +14,19 @@ import './page.css';
 const DEPENDENCY_INFO: Record<string, { title: string; role: string }> = {
   mongodb: {
     title: 'MongoDB',
-    role: 'Primary database — users, machines, manuals, incidents, maintenance.',
+    role: 'Primary database — users, machine models, machines, manuals, conversations.',
   },
   qdrant: {
     title: 'Qdrant',
-    role: 'Vector database for manual chunks and incident history. Used from Phase 4.',
+    role: 'Vector database for indexed manual chunks.',
   },
   'rag-service': {
     title: 'RAG service (FastAPI)',
-    role: 'Document processing and AI pipeline. Used from Phase 3.',
+    role: 'Digital PDF processing and grounded RAG pipeline.',
   },
   ollama: {
     title: 'Ollama',
-    role: 'Local AI runtime for embeddings and answer generation. Used from Phase 4.',
+    role: 'Local AI runtime for embeddings and grounded answer generation.',
   },
 };
 

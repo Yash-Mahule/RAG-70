@@ -205,7 +205,7 @@ export function ManualUploadPage(): JSX.Element {
     <div className="page">
       <PageHeader
         title="Upload manual"
-        description="Upload an OEM PDF manual. It is validated, stored, then processed (extraction, OCR if needed, chunking, embeddings and indexing)."
+        description="Upload a digital OEM PDF manual. It is validated, stored, then processed (text extraction, chunking, embeddings, and Qdrant indexing)."
         breadcrumbs={[{ label: 'Manuals', to: '/manuals' }, { label: 'Upload' }]}
       />
 

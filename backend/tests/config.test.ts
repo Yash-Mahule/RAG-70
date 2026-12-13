@@ -33,7 +33,7 @@ describe('configuration validation', () => {
     expect(config.ollama.baseUrl).toBe('http://localhost:11434');
     expect(config.ollama.embeddingModel).toBe('nomic-embed-text');
     expect(config.mongo.dbName).toBe('itp');
-    expect(config.ollama.chatModel).toBe('llama3.1');
+    expect(config.ollama.chatModel).toBe('llama3.2:3b');
     expect(config.rag.requestTimeoutMs).toBe(120_000);
     expect(config.rag.logQueryText).toBe(false);
     expect(config.rag.rateLimitMax).toBe(30);

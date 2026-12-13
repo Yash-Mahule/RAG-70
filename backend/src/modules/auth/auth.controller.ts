@@ -26,11 +26,7 @@ export async function register(req: Request, res: Response): Promise<void> {
   const input = parseOrThrow(registerSchema, req.body);
   const db = requireDb();
 
-  // An authenticated admin may set a role; anyone else gets the default.
   const user = await authService.register(db, input, {
-    actorRole: req.auth?.role,
-    actorId: req.auth ? toObjectId(req.auth.userId) : null,
-    actorUsername: req.auth?.username ?? null,
     requestId: req.requestId,
   });
 
@@ -94,8 +90,6 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
   const auth = requireAuth(req);
   const db = requireDb();
 
-  // Only these two fields are settable. Role, is_active, token_version and
-  // password_hash are structurally unreachable from this endpoint.
   const update: Record<string, unknown> = { updated_at: new Date() };
   if (input.fullName !== undefined) update.full_name = input.fullName;
   if (input.preferences !== undefined) update.preferences = input.preferences;
@@ -129,16 +123,10 @@ export async function changePassword(req: Request, res: Response): Promise<void>
     req.requestId,
   );
 
-  // Every session is now invalid, including this one. Say so explicitly.
   res.status(200).json(
     successEnvelope(
       { passwordChanged: true, message: 'Password updated. Please sign in again.' },
       req.requestId,
     ),
   );
-}
-
-export async function listUsers(req: Request, res: Response): Promise<void> {
-  const users = await authService.listUsers(requireDb());
-  res.status(200).json(successEnvelope({ users }, req.requestId));
 }

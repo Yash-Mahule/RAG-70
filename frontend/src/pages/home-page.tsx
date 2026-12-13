@@ -13,29 +13,21 @@ import './page.css';
 
 /** Mirrors SystemInfoResponse.features; labels for display. */
 const FEATURE_LABELS: Record<string, string> = {
-  authentication: 'Authentication & roles',
+  authentication: 'Authentication',
   manualUpload: 'Manual upload',
-  documentProcessing: 'PDF text extraction',
-  ocr: 'OCR for scanned manuals',
+  documentProcessing: 'Digital PDF text extraction',
   embeddings: 'Local embeddings (Ollama)',
   vectorSearch: 'Vector search (Qdrant)',
   ragAnswers: 'Grounded RAG answers',
-  incidentManagement: 'Incident management & workflows',
-  incidentMemory: 'Incident memory retrieval',
-  maintenanceHistory: 'Maintenance history lane',
 };
 
 const PHASE_BY_FEATURE: Record<string, string> = {
-  authentication: 'Phase 2',
-  manualUpload: 'Phase 3',
-  documentProcessing: 'Phase 3',
-  ocr: 'Phase 3',
-  embeddings: 'Phase 3',
-  vectorSearch: 'Phase 4',
-  ragAnswers: 'Phase 4–5',
-  incidentManagement: 'Phase 6',
-  incidentMemory: 'Phase 6',
-  maintenanceHistory: 'Phase 7',
+  authentication: 'Auth',
+  manualUpload: 'Ingestion',
+  documentProcessing: 'Ingestion',
+  embeddings: 'Indexing',
+  vectorSearch: 'Retrieval',
+  ragAnswers: 'RAG',
 };
 
 export function HomePage(): JSX.Element {
@@ -131,8 +123,7 @@ export function HomePage(): JSX.Element {
         <section className="card" aria-labelledby="features-heading">
           <h2 id="features-heading">Implementation status</h2>
           <p className="page__note page__note--top">
-            Reported by the backend, not hardcoded here — every flag reflects what the API
-            actually built, including the maintenance history lane (Phase 7).
+            Reported by the backend — every flag reflects what the API provides in the 70% MVP workflow.
           </p>
 
           <ul className="feature-list">

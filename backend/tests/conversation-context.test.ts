@@ -34,7 +34,6 @@ function conversation(overrides: Partial<ConversationDoc> = {}): ConversationDoc
     last_message_at: now,
     started_at: now,
     issue_status_history: [],
-    incident_ids: [],
     is_deleted: false,
     created_at: now,
     updated_at: now,

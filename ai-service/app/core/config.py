@@ -2,7 +2,6 @@
 
 Mirrors the Express validation strategy: fail loudly at import time on a
 missing or placeholder secret rather than defaulting to something insecure.
-See docs/SECURITY_AND_RELIABILITY.md 19.
 """
 
 from __future__ import annotations
@@ -60,8 +59,6 @@ class Settings(BaseSettings):
     INTERNAL_SERVICE_TOKEN: str = Field(...)
 
     # -- MongoDB -------------------------------------------------------------
-    # Optional here: in Phase 1 the RAG service performs no database work.
-    # It probes Mongo for the readiness report only.
     MONGODB_URI: str = Field(default="")
     MONGO_DB_NAME: str = Field(default="itp")
 
@@ -71,24 +68,16 @@ class Settings(BaseSettings):
 
     # -- Ollama --------------------------------------------------------------
     OLLAMA_BASE_URL: str = Field(default="http://localhost:11434")
-    # Empty until an operator pulls a model. Never assume one is installed.
-    # `llama3.1:3b` is not an Ollama tag and the installed 8B model exceeds
-    # this machine's available memory.  The installed 3B model is suitable
-    # for grounded local answers.
     OLLAMA_CHAT_MODEL: str = Field(default="llama3.2:3b")
-    OLLAMA_EMBEDDING_MODEL: str = Field(default="all-minilm")
+    OLLAMA_EMBEDDING_MODEL: str = Field(default="nomic-embed-text")
     OLLAMA_TIMEOUT_MS: int = Field(default=120_000, ge=100, le=120_000)
 
-    # -- Retrieval / RAG (Phase 4) -------------------------------------------
+    # -- Retrieval / RAG -----------------------------------------------------
     RAG_TEMPERATURE: float = Field(default=0.1, ge=0.0, le=1.0)
     RAG_MAX_OUTPUT_TOKENS: int = Field(default=1200, ge=32, le=8192)
     RAG_REQUEST_TIMEOUT_MS: int = Field(default=120_000, ge=1000, le=300_000)
     RAG_TOP_K: int = Field(default=8, ge=1, le=50)
     RAG_MIN_CONTEXT_CHUNKS: int = Field(default=1, ge=1, le=20)
-    # all-minilm produces useful cosine scores around 0.25-0.35 for concise
-    # manual section queries (for example, "daily maintenance").  A 0.45
-    # threshold rejects those passages even when they are the best, correctly
-    # scoped results.  Citation/source checks still gate every answer.
     RAG_MIN_SEMANTIC_SCORE: float = Field(default=0.25, ge=0.0, le=1.0)
     RAG_MIN_FINAL_SCORE: float = Field(default=0.45, ge=0.0, le=1.0)
     RAG_REQUIRE_SOURCE_METADATA: bool = Field(default=True)
@@ -104,20 +93,13 @@ class Settings(BaseSettings):
     RAG_WEIGHT_SEMANTIC: float = Field(default=0.45, ge=0.0, le=1.0)
     RAG_WEIGHT_SECTION: float = Field(default=0.05, ge=0.0, le=1.0)
     RAG_DUPLICATE_PENALTY: float = Field(default=0.05, ge=0.0, le=1.0)
-    RAG_EXPECTED_EMBEDDING_DIMENSION: int = Field(default=384, ge=0, le=4096)
+    RAG_EXPECTED_EMBEDDING_DIMENSION: int = Field(default=768, ge=0, le=4096)
     RAG_LOG_QUERY_TEXT: bool = Field(default=False)
 
     # -- Storage -------------------------------------------------------------
     STORAGE_ROOT: str = Field(default="./storage")
 
-    # -- Manual document processing (Phase 3) ---------------------------------
-    # Whether OCR is automatically applied to text-poor pages.
-    OCR_ENABLED: bool = Field(default=True)
-    OCR_LANGUAGE: str = Field(default="eng")
-    # A page with fewer extractable characters than this is considered text-poor
-    # and routed to OCR (when enabled).
-    OCR_MIN_TEXT_CHARACTERS_PER_PAGE: int = Field(default=50, ge=1, le=100_000)
-
+    # -- Manual document processing (Digital PDF only) -----------------------
     # Chunking settings (characters). CHUNK_SIZE is the target; CHUNK_OVERLAP
     # is the amount shared between consecutive chunks.
     CHUNK_SIZE: int = Field(default=1200, ge=100, le=100_000)
@@ -130,13 +112,6 @@ class Settings(BaseSettings):
     # Qdrant collection holding manual chunk vectors.
     QDRANT_MANUAL_COLLECTION: str = Field(default="manual_chunks")
 
-    # -- Incident memory (Phase 6) -------------------------------------------
-    # Separate Qdrant collection: incident vectors never mix with manual chunks.
-    QDRANT_INCIDENT_COLLECTION: str = Field(default="incident_memory")
-    INCIDENT_HISTORY_TOP_K: int = Field(default=4, ge=1, le=10)
-    INCIDENT_HISTORY_MIN_SEMANTIC_SCORE: float = Field(default=0.5, ge=0.0, le=1.0)
-    INCIDENT_HISTORY_MAX_CONTEXT_CHARS: int = Field(default=2_500, ge=200, le=20_000)
-
     # Hard wall-clock cap for a single processing job.
     MANUAL_PROCESSING_TIMEOUT_MS: int = Field(default=1_800_000, ge=10_000, le=10_800_000)
 
@@ -144,8 +119,6 @@ class Settings(BaseSettings):
     HEALTH_CHECK_TIMEOUT_MS: int = Field(default=10_000, ge=100, le=60_000)
 
     # -- CORS ----------------------------------------------------------------
-    # Empty by default: this service is internal-only and must not be reachable
-    # from a browser. A value is accepted purely for local debugging.
     RAG_CORS_ORIGIN: str = Field(default="")
 
     # ------------------------------------------------------------------ #

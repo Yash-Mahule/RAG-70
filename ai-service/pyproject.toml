@@ -1,7 +1,7 @@
 [project]
 name = "itp-rag-service"
 version = "0.1.0"
-description = "FastAPI document-processing and RAG service (Phase 1: infrastructure foundation)"
+description = "FastAPI digital PDF document-processing and RAG service"
 requires-python = ">=3.11"
 license = { text = "UNLICENSED" }
 
@@ -15,8 +15,6 @@ dependencies = [
     "structlog>=24.4.0",
     "python-dotenv>=1.0.1",
     "PyMuPDF>=1.24.0",
-    "pillow>=10.0.0",
-    "pytesseract>=0.3.13",
     "qdrant-client>=1.9.0",
 ]
 

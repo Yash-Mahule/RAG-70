@@ -8,8 +8,8 @@ vector, correct dimension) so the indexing path cannot drift from the query path
 
 from __future__ import annotations
 
-from typing import Any
 from time import perf_counter
+from typing import Any
 
 import httpx
 

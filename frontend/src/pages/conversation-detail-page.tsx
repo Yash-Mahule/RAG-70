@@ -70,8 +70,6 @@ export function ConversationDetailPage(): JSX.Element {
   const [actionResult, setActionResult] = useState('');
   const [actionStatus, setActionStatus] = useState('completed');
   const [closeNote, setCloseNote] = useState('');
-  const [creatingIncident, setCreatingIncident] = useState(false);
-  const [incidentError, setIncidentError] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [renameSaving, setRenameSaving] = useState(false);
@@ -182,18 +180,6 @@ export function ConversationDetailPage(): JSX.Element {
     conversationQuery.refetch();
   }
 
-  async function onCreateIncident(): Promise<void> {
-    setCreatingIncident(true);
-    setIncidentError(null);
-    try {
-      const result = await apiClient.createIncidentFromConversation(conversationId, {});
-      navigate(`/incidents/${result.incident.id}`);
-    } catch (caught) {
-      setIncidentError(caught instanceof ApiClientError ? caught.message : 'Could not create the incident.');
-      setCreatingIncident(false);
-    }
-  }
-
   const toast = useToast();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -280,54 +266,7 @@ export function ConversationDetailPage(): JSX.Element {
             </span>
           )}
         </div>
-        <div className="conversation-incident-actions">
-          {conversation.incidentIds.length > 0 ? (
-            <p className="page__note">
-              Incident report:{' '}
-              {conversation.incidentIds.map((incidentId, index) => (
-                <span key={incidentId}>
-                  {index > 0 && ', '}
-                  <Link to={`/incidents/${incidentId}`}>{incidentId.slice(-6)}</Link>
-                </span>
-              ))}
-            </p>
-          ) : (
-            <div className="field-row">
-              <button
-                type="button"
-                className="button"
-                disabled={creatingIncident || !active}
-                onClick={() => void onCreateIncident()}
-              >
-                {creatingIncident ? 'Creating…' : '+ Create incident from this conversation'}
-              </button>
-              <p className="page__note">
-                Copies only explicit facts (confirmed findings, error codes, symptoms, confirmed
-                technician actions). AI suggestions are never imported.
-              </p>
-            </div>
-          )}
-          {incidentError && <p className="form-errors" role="alert">{incidentError}</p>}
-        </div>
       </header>
-
-      <section className="card lane-legend" aria-label="Evidence lanes">
-        <h2 className="lane-legend__title">Evidence lanes in this conversation</h2>
-        <ul className="lane-legend__list">
-          <li className="lane-legend__item">
-            <span className="lane-chip lane-chip--manual">Manual</span>
-            <span>Authoritative. Cited with page numbers. Always takes precedence.</span>
-          </li>
-          <li className="lane-legend__item">
-            <span className="lane-chip lane-chip--incident">Historical</span>
-            <span>Similar past incidents. Supplementary context — not proof of this diagnosis.</span>
-          </li>
-          <li className="lane-legend__item">
-            <span className="lane-chip lane-chip--maintenance">Maintenance</span>
-            <span>Work performed on this machine. Non-causal context, never evidence of a cause.</span>
-          </li>
-        </ul>
-      </section>
 
       <section className="card chat-thread" aria-live="polite">
         {messagesQuery.isInitialLoading && <LoadingState message="Loading messages…" />}
@@ -371,36 +310,17 @@ export function ConversationDetailPage(): JSX.Element {
             {message.sources.length > 0 && (
               <ul className="citations">
                 {message.sources.map((item) => (
-                  <li key={item.sourceId} className={`citation citation--${item.sourceType === 'incident' ? 'incident' : item.sourceType === 'maintenance' ? 'maintenance' : 'manual'}`}>
-                    <span className={`lane-chip lane-chip--${item.sourceType === 'incident' ? 'incident' : item.sourceType === 'maintenance' ? 'maintenance' : 'manual'}`}>
-                      {item.sourceType === 'incident' ? 'Historical' : item.sourceType === 'maintenance' ? 'Maintenance' : 'Manual'}
-                    </span>
+                  <li key={item.sourceId} className="citation citation--manual">
+                    <span className="lane-chip lane-chip--manual">Manual</span>
                     <button type="button" className="linkish" onClick={() => setSource(item)}>
-                      {item.sourceType === 'maintenance'
-                        ? `Maintenance record · ${item.manualTitle}`
-                        : item.manualTitle}
+                      {item.manualTitle}
                       {item.manualVersion ? `, version ${item.manualVersion}` : ''}
-                      {item.sourceType !== 'maintenance' && item.pageStart
+                      {item.pageStart
                         ? item.pageEnd && item.pageEnd !== item.pageStart
                           ? `, pages ${item.pageStart}–${item.pageEnd}`
                           : `, page ${item.pageStart}`
                         : ''}
-                      {item.sourceType === 'maintenance' && item.daysBeforeIncident != null && (
-                        <>
-                          {' '}
-                          · {item.daysBeforeIncident} days before
-                          {item.correlationStrength
-                            ? ` · correlation: ${item.correlationStrength}`
-                            : ''}
-                        </>
-                      )}
                     </button>
-                    {item.sourceType === 'maintenance' && (
-                      <span className="maintenance-caption" data-testid="maintenance-caption">
-                        Maintenance record — noted context, never causally linked to this
-                        fault{item.notedByManual ? '; a serviced part is also mentioned in the manual (correlation, not causation)' : ''}
-                      </span>
-                    )}
                   </li>
                 ))}
               </ul>
@@ -549,8 +469,7 @@ export function ConversationDetailPage(): JSX.Element {
         irreversible
       >
         <p>
-          This permanently removes the conversation and its messages. Incident records created
-          from it are not deleted. This cannot be undone.
+          This permanently removes the conversation and its messages. This cannot be undone.
         </p>
       </ConfirmDialog>
     </div>

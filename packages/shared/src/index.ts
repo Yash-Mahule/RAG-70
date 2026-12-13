@@ -1,8 +1,8 @@
 /**
  * @itp/shared - canonical API contracts shared by the Express API and the React app.
  *
- * PHASE 1 SCOPE: envelope, error codes, and health/readiness/system-info shapes only.
- * Domain contracts (RAG response, incidents, manuals) arrive in later phases.
+ * 70% MVP SCOPE: auth, machine models, machines, digital PDF manuals & vector
+ * indexing, grounded RAG troubleshooting chat, and live service health checks.
  *
  * This package is the single source of truth for the wire format. If a shape
  * changes here, both the API and the web app fail to compile - which is the
@@ -162,14 +162,11 @@ export interface SystemInfoResponse {
   nodeVersion?: string;
   pythonVersion?: string;
   platform: string;
-  /** Implementation phase this build corresponds to. */
+  /** Implementation milestone this build corresponds to. */
   phase: string;
   startedAt: string;
   uptimeSeconds: number;
-  /**
-   * Feature availability. Everything is false in Phase 1 - the UI reads this
-   * instead of hardcoding assumptions about what exists.
-   */
+  /** Feature availability reported by the backend. */
   features: SystemFeatureFlags;
   /** Names of configured dependencies. Never includes URLs, hosts or secrets. */
   configuredDependencies: string[];
@@ -179,151 +176,45 @@ export interface SystemFeatureFlags {
   authentication: boolean;
   manualUpload: boolean;
   documentProcessing: boolean;
-  ocr: boolean;
   embeddings: boolean;
   vectorSearch: boolean;
   ragAnswers: boolean;
-  incidentManagement: boolean;
-  incidentMemory: boolean;
-  maintenanceHistory: boolean;
 }
 
-/** Phase 1 baseline: nothing implemented. Retained for reference/tests. */
-export const PHASE_1_FEATURES: SystemFeatureFlags = {
-  authentication: false,
-  manualUpload: false,
-  documentProcessing: false,
-  ocr: false,
-  embeddings: false,
-  vectorSearch: false,
-  ragAnswers: false,
-  incidentManagement: false,
-  incidentMemory: false,
-  maintenanceHistory: false,
-};
-
-/**
- * Phase 2: authentication and the data layer exist. Everything document- or
- * AI-related is still absent. `/system/info` reports THIS object, so the UI can
- * never claim a capability the backend does not have.
- */
-export const PHASE_2_FEATURES: SystemFeatureFlags = {
-  authentication: true,
-  manualUpload: false,
-  documentProcessing: false,
-  ocr: false,
-  embeddings: false,
-  vectorSearch: false,
-  ragAnswers: false,
-  incidentManagement: false,
-  incidentMemory: false,
-  maintenanceHistory: false,
-};
-
-/**
- * Phase 3: manual upload, PDF processing, OCR, chunking and local embeddings
- * exist. Qdrant vectors are indexed but no search/retrieval or RAG answer
- * endpoint exists yet (that is Phase 4/5) - so `vectorSearch` and `ragAnswers`
- * stay false. `maintenanceHistory` reflects the Phase 2 data layer.
- */
-export const PHASE_3_FEATURES: SystemFeatureFlags = {
+/** 70% Core MVP feature flags. */
+export const MVP_FEATURES: SystemFeatureFlags = {
   authentication: true,
   manualUpload: true,
   documentProcessing: true,
-  ocr: true,
-  embeddings: true,
-  vectorSearch: false,
-  ragAnswers: false,
-  incidentManagement: false,
-  incidentMemory: false,
-  maintenanceHistory: true,
-};
-
-/**
- * Phase 4: retrieval (exact + semantic) and evidence-grounded RAG answers exist.
- * Incident memory and conversational multi-turn remain Phase 5+ so those flags
- * stay false. `maintenanceHistory` still reflects the Phase 2 data layer only.
- */
-export const PHASE_4_FEATURES: SystemFeatureFlags = {
-  authentication: true,
-  manualUpload: true,
-  documentProcessing: true,
-  ocr: true,
   embeddings: true,
   vectorSearch: true,
   ragAnswers: true,
-  incidentManagement: false,
-  incidentMemory: false,
-  maintenanceHistory: true,
-};
-
-/**
- * Phase 5: conversational troubleshooting on top of Phase 4 RAG.
- * Incident-memory retrieval and maintenance intelligence stay false.
- */
-export const PHASE_5_FEATURES: SystemFeatureFlags = {
-  authentication: true,
-  manualUpload: true,
-  documentProcessing: true,
-  ocr: true,
-  embeddings: true,
-  vectorSearch: true,
-  ragAnswers: true,
-  incidentManagement: false,
-  incidentMemory: false,
-  maintenanceHistory: true,
-};
-
-/**
- * Phase 6: incident management, historical troubleshooting memory, and
- * historical incident evidence in RAG. Everything below is ON.
- */
-export const PHASE_6_FEATURES: SystemFeatureFlags = {
-  authentication: true,
-  manualUpload: true,
-  documentProcessing: true,
-  ocr: true,
-  embeddings: true,
-  vectorSearch: true,
-  ragAnswers: true,
-  incidentManagement: true,
-  incidentMemory: true,
-  maintenanceHistory: true,
 };
 
 // ---------------------------------------------------------------------------
-// Roles and authorization (Phase 2)
+// Roles and authorization (Single-role MVP)
 // ---------------------------------------------------------------------------
 
-/** Flat RBAC, one role per user. See docs/PRODUCT_REQUIREMENTS.md 13.2. */
-export const USER_ROLES = ['admin', 'manager', 'technician', 'viewer'] as const;
+/** Single authenticated user role for the core MVP. */
+export const USER_ROLES = ['user'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 /**
- * Capabilities are the unit of authorization. Routes declare a capability;
- * the policy map decides. Never scatter `if (role === 'admin')` in handlers.
+ * Capabilities declared by routes; in the single-role MVP every authenticated
+ * user holds all core workspace capabilities.
  */
 export const CAPABILITIES = [
   'machine_model.read', 'machine_model.create', 'machine_model.update', 'machine_model.delete',
   'machine.read', 'machine.create', 'machine.update', 'machine.delete',
   'manual.read', 'manual.create', 'manual.update', 'manual.delete', 'manual.reprocess',
   'manual_processing_job.read', 'manual_page.read', 'manual_chunk.read',
-  'incident.read', 'incident.create', 'incident.update_any', 'incident.update_own',
-  'incident.delete', 'incident.assign', 'incident.reopen', 'incident.close',
-  'incident.root_cause_update', 'incident.root_cause_confirm', 'incident.root_cause_reject',
-  'incident.fix_record', 'incident.fix_confirm',
-  'incident.reindex',
-  'incident_action.read', 'incident_action.create', 'incident_action.update',
-  'incident_action.confirm',
-  'maintenance.read', 'maintenance.create', 'maintenance.update_any', 'maintenance.update_own',
   'conversation.create', 'conversation.read_own', 'conversation.read_any', 'conversation.update_own',
-  'user.read_self', 'user.update_self', 'user.read_all', 'user.create', 'user.update_role',
-  'audit_log.read',
+  'user.read_self', 'user.update_self',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 // ---------------------------------------------------------------------------
-// Domain enums (Phase 2) - mirrored by zod validators and Mongo validators
+// Domain enums - mirrored by zod validators
 // ---------------------------------------------------------------------------
 
 export const MACHINE_STATUSES = ['operational', 'down', 'maintenance', 'retired'] as const;
@@ -348,20 +239,13 @@ export const DOCUMENT_TYPES = [
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 /**
- * Set by the processing pipeline (Phase 3+), never by a metadata endpoint.
- *
- * The fine-grained `extracting_text` ... `indexing` states are reported while
- * a job is running so the UI can show the current stage. `uploaded` is the
- * state before a job is created; `completed` is the only terminal success
- * state (a manual is NOT `completed` unless extraction, OCR-if-needed,
- * cleaning, chunking, embedding AND indexing all succeeded).
+ * Set by the processing pipeline, never by a metadata endpoint.
  */
 export const PROCESSING_STATUSES = [
   'uploaded',
   'queued',
   'processing',
   'extracting_text',
-  'ocr_processing',
   'cleaning_text',
   'chunking',
   'embedding',
@@ -373,7 +257,7 @@ export const PROCESSING_STATUSES = [
 export type ProcessingStatus = (typeof PROCESSING_STATUSES)[number];
 
 export const JOB_TYPES = [
-  'full_process', 'reindex_full', 'reindex_embed', 'reindex_index', 'ocr_only', 'delete_vectors',
+  'full_process', 'reindex_full', 'reindex_embed', 'reindex_index', 'delete_vectors',
 ] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 
@@ -381,81 +265,6 @@ export const JOB_STATUSES = [
   'queued', 'running', 'completed', 'completed_with_warnings', 'failed', 'cancelled',
 ] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
-
-/**
- * Phase 6 incident workflow statuses. Transitions are validated against an
- * explicit map (see docs/INCIDENT_LIFECYCLE.md) - arbitrary changes are
- * rejected by the API.
- */
-export const INCIDENT_STATUSES = [
-  'open', 'investigating', 'waiting_for_information', 'waiting_for_parts',
-  'resolved', 'closed', 'reopened', 'cancelled',
-] as const;
-export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
-
-/** How an incident entered the system. */
-export const INCIDENT_SOURCES = ['conversation', 'manual', 'import', 'other'] as const;
-export type IncidentSource = (typeof INCIDENT_SOURCES)[number];
-
-export const PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
-export type Priority = (typeof PRIORITIES)[number];
-
-export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
-export type Severity = (typeof SEVERITIES)[number];
-
-/**
- * Root cause is a confirmation axis of its own. `suspected` may be set by any
- * authorized technician (or imported from an AI suggestion); only an explicit
- * human confirmation moves it to `confirmed`, and only a human rejection moves
- * it to `rejected`.
- */
-export const ROOT_CAUSE_STATUSES = ['unknown', 'suspected', 'confirmed', 'rejected'] as const;
-export type RootCauseStatus = (typeof ROOT_CAUSE_STATUSES)[number];
-
-/**
- * Where an incident action came from. `assistant_suggestion` entries are
- * suggestions, NEVER technician actions; only `technician` entries can be
- * confirmed as actual performed work.
- */
-export const INCIDENT_ACTION_SOURCE_TYPES = [
-  'technician', 'assistant_suggestion', 'manual', 'other',
-] as const;
-export type IncidentActionSourceType = (typeof INCIDENT_ACTION_SOURCE_TYPES)[number];
-
-/**
- * Observed result of an action. Recording `successful` does NOT confirm the
- * result - confirmation is a separate explicit human act.
- */
-export const ACTION_RESULT_STATUSES = [
-  'not_tested', 'successful', 'unsuccessful', 'partially_successful',
-  'inconclusive', 'temporary_improvement', 'worsened_condition',
-] as const;
-export type ActionResultStatus = (typeof ACTION_RESULT_STATUSES)[number];
-
-/** Fix (temporary or permanent) confirmation lifecycle. */
-export const FIX_STATUSES = ['recorded', 'confirmed', 'rejected'] as const;
-export type FixStatus = (typeof FIX_STATUSES)[number];
-
-/** Incident vector indexing state (Mongo authoritative over Qdrant). */
-export const INCIDENT_EMBEDDING_STATUSES = [
-  'not_indexed', 'pending', 'indexed', 'failed',
-] as const;
-export type IncidentEmbeddingStatus = (typeof INCIDENT_EMBEDDING_STATUSES)[number];
-
-export const ACTION_OUTCOMES = ['worked', 'partial', 'no_change', 'made_worse', 'unknown'] as const;
-export type ActionOutcome = (typeof ACTION_OUTCOMES)[number];
-
-export const ACTION_TYPES = [
-  'inspection', 'adjustment', 'cleaning', 'part_replacement', 'reset',
-  'software_change', 'calibration', 'escalation', 'other',
-] as const;
-export type ActionType = (typeof ACTION_TYPES)[number];
-
-export const MAINTENANCE_TYPES = [
-  'preventive', 'corrective', 'calibration', 'inspection', 'part_replacement',
-  'software_update', 'cleaning', 'lubrication', 'overhaul',
-] as const;
-export type MaintenanceType = (typeof MAINTENANCE_TYPES)[number];
 
 export const CONVERSATION_STATUSES = ['active', 'closed', 'archived'] as const;
 export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
@@ -517,7 +326,7 @@ export const TECHNICIAN_ACTION_STATUSES = [
 export type TechnicianActionStatus = (typeof TECHNICIAN_ACTION_STATUSES)[number];
 
 // ---------------------------------------------------------------------------
-// Pagination (Phase 2)
+// Pagination
 // ---------------------------------------------------------------------------
 
 export interface PaginationMeta {
@@ -538,7 +347,7 @@ export const PAGINATION_DEFAULT_LIMIT = 20;
 export const PAGINATION_MAX_LIMIT = 100;
 
 // ---------------------------------------------------------------------------
-// Auth wire shapes (Phase 2)
+// Auth wire shapes
 // ---------------------------------------------------------------------------
 
 /** The safe user projection. `password_hash` can never appear here. */
@@ -567,7 +376,7 @@ export interface LoginResponse extends AuthTokens {
 }
 
 // ---------------------------------------------------------------------------
-// Manual processing domain (Phase 3)
+// Manual processing domain
 // ---------------------------------------------------------------------------
 
 /** A stage entry inside a manual processing job. */
@@ -599,7 +408,6 @@ export interface ManualProcessingJobView {
   totalChunks: number | null;
   processedChunks: number;
   extractionMethod: string | null;
-  ocrUsed: boolean;
   embeddingModel: string | null;
   embeddingDimension: number | null;
   retryCount: number;
@@ -610,7 +418,7 @@ export interface ManualProcessingJobView {
   updatedAt: string;
 }
 
-/** A processed manual page (extracted text, not the raw PDF page image). */
+/** A processed manual page (extracted digital PDF text). */
 export interface ManualPageView {
   id: string;
   manualId: string;
@@ -621,12 +429,10 @@ export interface ManualPageView {
   wordCount: number;
   hasText: boolean;
   extractionMethod: string;
-  ocrUsed: boolean;
-  ocrConfidence: number | null;
 }
 
 // ---------------------------------------------------------------------------
-// Retrieval / RAG (Phase 4)
+// Retrieval / RAG
 // ---------------------------------------------------------------------------
 
 export type RagStatus =
@@ -709,7 +515,6 @@ export interface MessageView {
   normalizedQuery: string | null;
   status: MessageStatus;
   sources: RagSourceView[];
-  /** Full RAG payload (all evidence lanes incl. historical/maintenance with sourceType). */
   structuredResponse: Record<string, unknown> | null;
   retrievalMetadata: Record<string, unknown> | null;
   machineContext: Record<string, unknown> | null;
@@ -769,170 +574,6 @@ export interface ManualChunkView {
   indexingStatus: 'pending' | 'embedded' | 'indexed';
   createdAt: string;
   updatedAt: string;
-}
-
-// ---------------------------------------------------------------------------
-// Incidents (Phase 6)
-// ---------------------------------------------------------------------------
-
-export interface IncidentRootCauseView {
-  text: string | null;
-  status: RootCauseStatus;
-  confirmationNote: string | null;
-  confirmedBy: string | null;
-  confirmedAt: string | null;
-  rejectedBy: string | null;
-  rejectedAt: string | null;
-  rejectionReason: string | null;
-}
-
-export interface IncidentFixView {
-  description: string;
-  result: string | null;
-  status: FixStatus;
-  confirmedBy: string | null;
-  confirmedAt: string | null;
-  notes: string | null;
-  recordedBy: string;
-  recordedAt: string;
-}
-
-export interface IncidentAttachmentView {
-  id: string;
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-  uploadedBy: string;
-  uploadedAt: string;
-}
-
-export interface IncidentTimelineEventView {
-  id: string;
-  sequence: number;
-  type: string;
-  at: string;
-  actorId: string | null;
-  actorUsername: string | null;
-  previous?: unknown;
-  next?: unknown;
-  note: string | null;
-  metadata?: Record<string, unknown>;
-}
-
-export interface IncidentView {
-  id: string;
-  incidentNumber: string;
-  organizationId: string;
-  title: string;
-  description: string;
-  source: IncidentSource;
-  machineId: string;
-  machineModelId: string;
-  machineLabel?: string | null;
-  machineModelLabel?: string | null;
-  conversationId: string | null;
-  manualId: string | null;
-  manualVersion: string | null;
-  manualTitle?: string | null;
-  reportedBy: string;
-  reportedByName?: string | null;
-  assignedTo: string | null;
-  assignedToName?: string | null;
-  severity: Severity;
-  priority: Priority;
-  status: IncidentStatus;
-  issueStatus: IssueStatus;
-  symptoms: string[];
-  errorCodes: string[];
-  operatingConditions: string[];
-  firstObservedAt: string;
-  lastObservedAt: string | null;
-  rootCause: IncidentRootCauseView;
-  temporaryFix: IncidentFixView | null;
-  permanentFix: IncidentFixView | null;
-  resolutionSummary: string | null;
-  resolvedBy: string | null;
-  resolvedAt: string | null;
-  closedBy: string | null;
-  closedAt: string | null;
-  reopenedBy: string | null;
-  reopenedAt: string | null;
-  tags: string[];
-  attachments: IncidentAttachmentView[];
-  embeddingStatus: IncidentEmbeddingStatus;
-  embeddingError: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface IncidentActionView {
-  id: string;
-  incidentId: string;
-  organizationId: string;
-  actionType: IncidentActionSourceType;
-  description: string;
-  performedBy: string | null;
-  performedByName: string | null;
-  sourceMessageId: string | null;
-  sourceSuggestionId: string | null;
-  sourceManualId: string | null;
-  sourceManualVersion: string | null;
-  result: string | null;
-  resultStatus: ActionResultStatus;
-  confirmed: boolean;
-  confirmedBy: string | null;
-  confirmedAt: string | null;
-  notes: string | null;
-  performedAt: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SimilarIncidentView {
-  incidentId: string;
-  incidentNumber: string;
-  title: string;
-  machineId: string | null;
-  machineModelId: string;
-  status: IncidentStatus;
-  issueStatus: IssueStatus;
-  severity: Severity;
-  errorCodes: string[];
-  symptoms: string[];
-  rootCauseStatus: RootCauseStatus;
-  confirmedRootCause: string | null;
-  confirmedFix: string | null;
-  resolutionSummary: string | null;
-  resolvedAt: string | null;
-  createdAt: string;
-  similarityScore: number;
-  similarityReasons: string[];
-  /** True when the incident has a confirmed root cause AND a confirmed fix. */
-  confirmed: boolean;
-}
-
-export interface IncidentListQuery {
-  machineId?: string;
-  machineModelId?: string;
-  status?: IncidentStatus;
-  issueStatus?: IssueStatus;
-  severity?: Severity;
-  priority?: Priority;
-  rootCauseStatus?: RootCauseStatus;
-  errorCode?: string;
-  tag?: string;
-  reportedBy?: string;
-  assignedTo?: string;
-  source?: IncidentSource;
-  createdFrom?: string;
-  createdTo?: string;
-  resolvedFrom?: string;
-  resolvedTo?: string;
-  search?: string;
-  page?: number;
-  limit?: number;
-  sortBy?: string;
-  sortOrder?: 'asc' | 'desc';
 }
 
 // ---------------------------------------------------------------------------

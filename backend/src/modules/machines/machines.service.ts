@@ -34,7 +34,6 @@ export const SORTABLE = [
   'updated_at',
   'asset_tag',
   'status',
-  'last_maintenance_at',
 ] as const;
 
 export interface MachineView {
@@ -50,8 +49,6 @@ export interface MachineView {
   commissionedAt: string | null;
   criticality: Criticality | null;
   notes: string | null;
-  lastMaintenanceAt: string | null;
-  openIncidentCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -77,8 +74,6 @@ export function toView(doc: MachineDoc): MachineView {
     commissionedAt: doc.commissioned_at ? doc.commissioned_at.toISOString() : null,
     criticality: doc.criticality ?? null,
     notes: doc.notes ?? null,
-    lastMaintenanceAt: doc.last_maintenance_at ? doc.last_maintenance_at.toISOString() : null,
-    openIncidentCount: doc.open_incident_count ?? 0,
     createdAt: doc.created_at.toISOString(),
     updatedAt: doc.updated_at.toISOString(),
   };
@@ -126,8 +121,6 @@ export async function create(
     commissioned_at: input.commissionedAt ?? null,
     criticality: input.criticality ?? null,
     notes: input.notes ?? null,
-    last_maintenance_at: null,
-    open_incident_count: 0,
     is_deleted: false,
     ...creationStamps(actor.id),
   } as Omit<MachineDoc, '_id'>;
@@ -298,10 +291,6 @@ export async function update(
 
 /**
  * Soft-delete a machine.
- *
- * Business rule: refused while incidents or maintenance records exist. The
- * error tells the operator to retire the machine instead, which is the
- * outcome they actually want.
  */
 export async function remove(
   db: Db,
@@ -312,33 +301,6 @@ export async function remove(
 ): Promise<void> {
   const existing = await collections.machines(db).findOne(liveFilter({ _id: id }));
   if (!existing) throw ApiError.notFound('Machine not found.');
-
-  const [incidentCount, maintenanceCount] = await Promise.all([
-    collections.incidents(db).countDocuments(liveFilter({ machine_id: id })),
-    collections.maintenanceRecords(db).countDocuments(liveFilter({ machine_id: id })),
-  ]);
-
-  if (incidentCount > 0 || maintenanceCount > 0) {
-    throw new ApiError(
-      'CONFLICT',
-      'This machine has recorded history and cannot be deleted. Set its status to "retired" instead.',
-      {
-        details: [
-          ...(incidentCount > 0
-            ? [{ field: 'incidents', issue: `${incidentCount} incident(s) reference this machine.` }]
-            : []),
-          ...(maintenanceCount > 0
-            ? [
-                {
-                  field: 'maintenance',
-                  issue: `${maintenanceCount} maintenance record(s) reference this machine.`,
-                },
-              ]
-            : []),
-        ],
-      },
-    );
-  }
 
   await collections.machines(db).updateOne({ _id: id }, { $set: deletionStamps(actor.id, reason) });
   await collections

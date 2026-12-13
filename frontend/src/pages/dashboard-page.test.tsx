@@ -1,7 +1,3 @@
-/**
- * Dashboard tests: metrics derive from real list endpoints, critical
- * incidents are surfaced, and failure shows an error state with retry.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -11,16 +7,16 @@ import { AuthProvider } from '../lib/auth';
 import { ToastProvider } from '../lib/toast';
 import { apiClient, ApiClientError } from '../lib/api-client';
 
-function technician() {
+function mvpUser() {
   return {
     id: 'u1', username: 'tech', email: 'tech@example.test', fullName: 'Tech User',
-    role: 'technician' as const, isActive: true, mustChangePassword: false,
+    role: 'user' as const, isActive: true, mustChangePassword: false,
     lastLoginAt: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   };
 }
 
 function renderDashboard(): void {
-  const user = technician();
+  const user = mvpUser();
   sessionStorage.setItem('itp.accessToken', 'token');
   sessionStorage.setItem('itp.user', JSON.stringify(user));
   vi.spyOn(apiClient, 'me').mockResolvedValue({ user });
@@ -44,27 +40,17 @@ beforeEach(() => {
 
 describe('DashboardPage', () => {
   it('renders fleet metrics from the API', async () => {
-    vi.spyOn(apiClient, 'listMachines').mockResolvedValue({ ...emptyPage, data: [{ id: 'm1' }] as never });
-    vi.spyOn(apiClient, 'listIncidents').mockResolvedValue({
-      ...emptyPage,
-      data: [
-        {
-          id: 'i1', incidentNumber: 'INC-0001', title: 'Hydraulic leak', severity: 'critical',
-          status: 'open', issueStatus: 'investigating', machineId: 'm1', machineModelId: 'mdl',
-        },
-      ] as never,
-    });
-    vi.spyOn(apiClient, 'listMaintenance').mockResolvedValue(emptyPage as never);
+    vi.spyOn(apiClient, 'listMachines').mockResolvedValue({ ...emptyPage, data: [{ id: 'm1', assetTag: 'CNC-01', status: 'operational', updatedAt: '2026-01-01T00:00:00.000Z' }] as never });
+    vi.spyOn(apiClient, 'listModels').mockResolvedValue(emptyPage as never);
     vi.spyOn(apiClient, 'listManuals').mockResolvedValue(emptyPage as never);
     vi.spyOn(apiClient, 'listProcessingJobs').mockResolvedValue(emptyPage as never);
     vi.spyOn(apiClient, 'listConversations').mockResolvedValue(emptyPage as never);
 
     renderDashboard();
 
-    expect(await screen.findByText('Hydraulic leak')).toBeInTheDocument();
-    // Critical tile shows count 1.
-    expect(screen.getByText('Critical incidents')).toBeInTheDocument();
-    expect(screen.getByText('Document processing')).toBeInTheDocument();
+    expect(await screen.findByText('CNC-01')).toBeInTheDocument();
+    expect(screen.getByText('Total machines')).toBeInTheDocument();
+    expect(screen.getByText('Manuals indexed')).toBeInTheDocument();
   });
 
   it('shows error state and retries when metrics cannot load', async () => {
@@ -72,8 +58,7 @@ describe('DashboardPage', () => {
       .spyOn(apiClient, 'listMachines')
       .mockRejectedValueOnce(new ApiClientError('NETWORK_ERROR', 'Cannot reach the API.'))
       .mockResolvedValueOnce(emptyPage as never);
-    vi.spyOn(apiClient, 'listIncidents').mockResolvedValue(emptyPage as never);
-    vi.spyOn(apiClient, 'listMaintenance').mockResolvedValue(emptyPage as never);
+    vi.spyOn(apiClient, 'listModels').mockResolvedValue(emptyPage as never);
     vi.spyOn(apiClient, 'listManuals').mockResolvedValue(emptyPage as never);
     vi.spyOn(apiClient, 'listProcessingJobs').mockResolvedValue(emptyPage as never);
     vi.spyOn(apiClient, 'listConversations').mockResolvedValue(emptyPage as never);

@@ -19,8 +19,6 @@ export interface RagProcessPage {
   word_count: number;
   has_text: boolean;
   extraction_method: string;
-  ocr_used: boolean;
-  ocr_confidence: number | null;
 }
 
 export interface RagProcessChunk {
@@ -47,8 +45,7 @@ export interface RagProcessResult {
   chunk_count: number;
   pages: RagProcessPage[];
   chunks: RagProcessChunk[];
-  extraction_method: 'native' | 'ocr' | 'mixed';
-  ocr_used: boolean;
+  extraction_method: 'native';
   embedding_model: string;
   embedding_dimension: number;
   qdrant_collection: string;
@@ -71,10 +68,6 @@ export interface RagProcessOptions {
   machine_model_id: string;
   machine_id: string | null;
   manual: RagManualMeta;
-  force_ocr: boolean;
-  ocr_enabled: boolean;
-  ocr_language: string;
-  ocr_min_text_characters_per_page: number;
   chunk_size: number;
   chunk_overlap: number;
   min_chunk_size: number;
